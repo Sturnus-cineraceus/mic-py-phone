@@ -5,3 +5,8 @@ __pycache__
 
 logs/pymic.log
 logs/pymic.log
+
+# User-supplied speech models and interrupted downloads must not be committed.
+/models/
+*.part
+*.partial
