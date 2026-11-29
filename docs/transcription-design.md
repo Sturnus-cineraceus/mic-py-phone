@@ -19,12 +19,14 @@
 
 認識エンジンは faster-whisper 1.2.1（CTranslate2）を採用した。
 Windows で CPU int8 と NVIDIA CUDA float16 を検証した。
-標準モデルは多言語 Whisper small とし、軽量な多言語 Whisper base を選択肢とする。
+標準モデルは多言語 Whisper small とする。
+Whisper base を軽量、Whisper large-v3-turbo を高精度の選択肢とする。
 モデルカードはいずれも MIT ライセンスを示す。 [Whisper small](https://huggingface.co/Systran/faster-whisper-small) [Whisper base](https://huggingface.co/Systran/faster-whisper-base)
 
 同一の日本語 WAV 3 件で、small の文字誤り率が base より低かった。
 base は処理時間とメモリ消費量を抑えられる。
-会話や雑音を含む音声、固有名詞を含む音声、large-v3 系、日本語特化モデルは引き続き比較対象とする。
+追加候補を含む 12 件での比較とモデル選定は、第 10 節に記録する。
+会話音声と実際の室内雑音の評価は残っている。
 
 ## 3. 処理構成
 
@@ -176,3 +178,68 @@ Windows の PyInstaller ワンフォルダー形式でも起動し、外部の s
 - マイクから収音した日本語の認識精度。
 - 既存 DSP の音割れと実際の聴感。
 - FFmpeg を同梱した Windows ビルドと単一 EXE 形式の起動。
+
+## 10. 日本語モデルの追加比較
+
+### 条件
+
+JSUT basic5000 の 4501〜4512 を使った。
+長さは合計 58.34 秒で、前回の 3 件に 9 件を加えた。
+同じ音声へ固定シードで 10 dB SNR の白色雑音を加えた組と、8 秒間のデジタル無音も測定した。
+JSUT の音声は作者が定める個人利用の範囲でローカル評価に使い、音声と参照文を成果物から除外した。 [JSUT の利用条件](https://sites.google.com/site/shinnosuketakamichi/publication/jsut/) [取得したサブセット](https://huggingface.co/datasets/FluidInference/JSUT-basic5000)
+
+CER は NFKC 正規化後に空白と句読点を取り除き、310 文字に対する編集距離から求めた。
+人名と地名を含む 4 発話について表記の完全一致も数えた。
+CPU は int8 の 4 スレッド、GPU は CUDA float16、探索幅は 5 とした。
+RTF は推論時間を元の音声長で割った値である。
+ロードとモデル整合性確認は RTF の対象外で、CPU 使用率は論理コア 1 個を 100% として測った。
+GPU 使用率と VRAM はデバイス全体を約 0.35 秒ごとに見たピークであり、OS や他プロセスの消費も含む。
+
+### 結果と選定
+
+| モデル | サイズ | CUDA CER 通常／雑音 | CUDA 推論秒 通常／雑音 | CUDA RTF 通常／雑音 | ロード | RSS / GPU 使用率 / VRAM ピーク |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Whisper small | 486 MB | 19.4% / 27.7% | 17.67 / 19.95 | 0.303 / 0.342 | 1.16 秒 | 737 MiB / 98% / 1963 MiB |
+| Whisper large-v3-turbo | 1622 MB | 10.6% / 21.0% | 63.33 / 72.90 | 1.085 / 1.250 | 2.91 秒 | 1730 MiB / 100% / 3441 MiB |
+| Kotoba Whisper v2.0 | 1516 MB | 15.2% / 18.7% | 61.93 / 71.41 | 1.062 / 1.224 | 3.31 秒 | 1482 MiB / 100% / 3312 MiB |
+
+CPU の base は 147.9 MB、ロード 0.91 秒、ピーク RSS 492 MiB、CER は通常・雑音ともに 32.3% だった。
+通常音声の推論は 14.37 秒（RTF 0.246）、雑音付きの推論は 45.44 秒（RTF 0.779）だった。
+CPU の small は通常 19.7%、雑音付き 28.1% で、ロード 1.94 秒、ピーク RSS 754 MiB だった。
+推論は通常 42.48 秒（RTF 0.728）、雑音付き 52.81 秒（RTF 0.905）だった。
+CPU 使用率は両モデルとも約 290%、上表の CUDA 実行では約 96〜98% だった。
+
+| 大容量モデルの CPU 実行 | CER 通常／雑音 | 推論秒 通常／雑音 | RTF 通常／雑音 | ロード | RSS / CPU 使用率 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Whisper large-v3-turbo | 10.6% / 19.7% | 127.24 / 141.06 | 2.181 / 2.418 | 5.77 秒 | 1951 MiB / 334% |
+| Kotoba Whisper v2.0 | 15.2% / 17.4% | 102.61 / 127.63 | 1.759 / 2.188 | 3.22 秒 | 1697 MiB / 356% |
+
+8 秒のデジタル無音では、全測定モデルで認識結果が 0 件だった。
+
+small はこの条件で通常と雑音付きの両方を実時間内に処理したため、既定値に据えた。
+base はメモリとモデルサイズを優先する用途に残した。
+large-v3-turbo は通常音声の CER が最も低く、長い WAV の精度を優先する用途に追加した。
+Kotoba は CUDA で雑音付きの CER が turbo より低く、導入済みの CTranslate2 フォルダーとして選べる。
+固有名詞 4 件の完全一致は CUDA の small が通常 3 件、雑音付き 3 件、turbo が 2 件と 1 件、Kotoba が 3 件と 1 件だった。
+この 12 件は 1 人の読み上げによる小規模な試行であり、モデルの傾向と用途選択の目安に使う。 [turbo のモデルカード](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo) [Kotoba のモデルカード](https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-faster)
+
+medium と large-v3 は今回取得しなかった。
+VRAM 4 GiB の PC で試す大容量モデルには、通常音声の高精度候補である turbo と、日本語特化の Kotoba を優先した。
+
+### リサンプリングと認識キュー
+
+従来は 1 秒ごとに FIR を独立に処理し、内部境界にもファイルの先頭と末尾と同じゼロ埋めが入っていた。
+修正後は位相をそろえて前後のフィルター幅を保持する。
+48 kHz の検証信号で、連続した一括処理に対する最大サンプル誤差は 0.3523 から 0 に変化した。
+CPU の small で 12 件を処理した場合、通常音声の CER は 20.6% から 19.7%、雑音付きは 30.6% から 28.1% になった。
+CPU の計測時には他のローカル処理も動作しており、時間差の原因をリサンプリングの変更だけに帰属できない。
+
+マイクから届くブロックは有界キューで受け、欠落数、最大滞留ブロック数、最大待ち時間を状態 API に記録する。
+ファイル入力はキューが埋まると制御された待機を行う。
+GPU メモリ不足時はエラーに CPU または軽いモデルの選択を表示する。
+VAD の発話切り方や長時間の連続発話、実録の雑音と会話での比較は残っている。
+
+```powershell
+.\.venv\Scripts\python -m build_tools.benchmark_asr --samples build/jsut-expanded --reference build/jsut-expanded/reference.txt --model models/small
+.\.venv\Scripts\python -m build_tools.benchmark_asr --samples build/jsut-expanded --reference build/jsut-expanded/reference.txt --model models/small --device cuda --gpu-metrics
+```

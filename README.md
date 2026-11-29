@@ -40,77 +40,61 @@ python -m pymic
 
 ---
 
-## PyInstaller でのビルド（Windows 例）
+## Windows ビルドとテスト
 
-1. PyInstaller をインストール
-
-```powershell
-pip install pyinstaller
-```
-
-2. 単一ファイル（配布向け）
+Windows x64、Python 3.14、Microsoft Edge WebView2 Runtime を使います。
+仮想環境の Python で依存関係を導入します。
 
 ```powershell
-pyinstaller --onefile --noconsole --add-data "web;web" --additional-hooks-dir build_tools/pyinstaller_hooks main.py
+.\.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-asr.txt
+.\build_tools\check.ps1 -Browser
+.\.venv\Scripts\python build_dist.py --mode both
 ```
 
-3. ワンフォルダ（開発向け）
+`check.ps1` は Ruff と pytest を実行します。
+`-Browser` を付けると Chromium を `build/playwright/` に導入し、モック API を使う Playwright テストも実行します。
+既存の Chromium は環境変数 `PYMIC_TEST_BROWSER` で指定できます。
+`-Build` を追加すると検査の後にビルドします。
+通常の pytest は物理デバイスや認識モデルを使いません。
 
-```powershell
-pyinstaller --onedir --noconsole --add-data "web;web" --additional-hooks-dir build_tools/pyinstaller_hooks main.py
-```
+配布形式は `dist/pymic/pymic.exe` と `dist/pymic-portable.exe` です。
+`--mode onedir` と `--mode onefile` で片方を選べます。
+文字起こし機能を省いたビルドには `--without-asr` を付けます。
+配布版では起動した EXE の隣に設定、ログ、導入済みモデルを保存します。
+ワンフォルダー版を移動するときは、付属する `_internal/` も一緒に移動します。
 
-注意点:
-- `--add-data "web;web"` は実行時に `web` フォルダを含めます。Linux/macOS の場合は `:` を区切りに使用します（例: `--add-data "web:web"`）。
-- デバッグ時は `--noconsole` を外すとコンソール出力が見えて便利です。
-- 出力は `dist\\main.exe`（`--onefile`）または `dist\\main\\`（`--onedir`）になります。
+ビルドは FFmpeg 9.1 Essentials の固定リビジョンを入手し、ZIP の SHA-256 を照合します。
+事前に取得した同じ ZIP は `--ffmpeg-archive PATH` で指定できます。
+生成後に GUI 資産とランタイムを検査し、音声サンプル、モデル重み、ユーザー設定、開発用ファイルが混ざっていれば失敗します。
+FFmpeg と Python パッケージのライセンス表記は成果物の `licenses/` に含まれます。
+配布時に必要な FFmpeg の対応ソースと同梱ライブラリの出典は検証記録を参照してください。 [Windows の検証記録](docs/local-validation.md)
 
-実行例:
+## 通知領域とグローバルホットキー
 
-```powershell
-.\\dist\\main.exe
-# または
-.\\dist\\main\\main.exe
-```
+Windows の通知領域にある pymic メニューから、ウィンドウの表示、バイパス、モニターのミュート、録音、文字起こし、アプリ終了を操作できます。
+録音中はトレイアイコンが赤くなり、ツールチップに実行状態が表示されます。
 
----
-
-## 開発ルール
-
-- **コミット前にフォーマットを実行**: コードをコミットする前に、必ず次のコマンドでフォーマットを行ってください。
-
-```powershell
-ruff format .
-```
-
-このリポジトリでは `ruff` をフォーマッタとして利用します。未インストールの場合は `pip install ruff` で導入してください。
-
----
-
-## 追加情報
-
-必要に応じて、`pywebview` のバックエンドや PyInstaller のオプションを調整してください。問題があれば Issue を作成してください。
-
----
+「常駐・ホットキー」で、ウィンドウを閉じたときに通知領域へ格納するよう設定できます。
+初期設定では閉じると終了します。
+ホットキーは `Ctrl+Alt+M` の形式で設定し、空欄にした操作は無効になります。
+同じ組み合わせが使われていると、その操作の欄に登録エラーが出ます。
+ミュートはバイパスのモニター出力に適用し、録音と文字起こしは続行します。
+トレイやホットキーから録音を開始した場合も、保存先を選択します。
 
 ## 音質調整の目安（ノイズ対策）
 
 - ノイズゲート閾値: `-90`〜`0` dB の範囲で調整可能（初期値 `-40` dB）
-- ノイズリダクション強さ: `0.0`〜`1.0`（初期値 `0.9`）
 - コンプレッサー: ON/OFF、閾値、比率、アタック/リリース、メイクアップに対応
 
 現在のUIは初心者向けに、各機能を **ON/OFF + 強さ（弱/中/強）** で操作できます。
 
 - ノイズカット(ゲート)
 - 低音ノイズカット(HPF)
-- ノイズリダクション
+- 高域ノイズ抑制
 - 声の聞き取り補正(コンプレッサー)
 
-`pedalboard` が利用可能な環境では、ゲート/HPF/コンプレッサーに `pedalboard` エンジンを優先使用します。
-
-```powershell
-python -m pip install pedalboard
-```
+ゲートとコンプレッサーは Pedalboard、低域と高域の処理は SciPy を使います。
+音声加工の最終段では、ピークリミッターが出力を抑えます。
 
 ホワイトノイズが残る場合は、まず次の順で調整すると安定しやすいです。
 
@@ -121,45 +105,23 @@ python -m pip install pedalboard
 
 ---
 
-## 開発時の ffmpeg 取り扱い（同梱の手順）
+## 録音とデバイスの診断
 
-このプロジェクトではリポジトリに ffmpeg バイナリを含めません。開発中や配布ビルドで mp3 出力を有効にするため、ビルド時に ffmpeg をダウンロードして同梱する仕組みを用意しています。
-
-推奨ワークフロー:
-
-- 自動化（推奨）: リポジトリルートで `python build_dist.py` を実行すると、`build/ffmpeg` に ffmpeg をダウンロードして展開し、PyInstaller を呼び出して ffmpeg をビルド成果物に同梱します。
-
-	実行例:
-
-	```powershell
-	python build_dist.py
-	```
-
-- 手動（開発用）: 既に ffmpeg を入手している場合は、プロジェクト内の `build/ffmpeg/bin/` に `ffmpeg.exe` を配置してください（Windows）。スクリプトは `build/ffmpeg/bin` にある ffmpeg を検出します。
-
-	- ダウンロード先の一例（Windows）: https://www.gyan.dev/ffmpeg/builds/
-	- ZIP を展開し、中の `ffmpeg.exe` を `build/ffmpeg/bin/` にコピーします。
-
-代替: システム全体の PATH に `ffmpeg` が含まれていれば、何も配置する必要はありません。
-
-注意点:
-
-- ビルドスクリプトはインターネット接続を必要とします（自動ダウンロード時）。
-- `ffmpeg` の配布ライセンスを確認の上で利用してください。
-- リポジトリにバイナリを含めないため、`build/ffmpeg` を `.gitignore` に追加することを推奨します（まだ `.gitignore` を使っていない場合は、任意で追加してください）。
-
-問題があれば手順を調整しますので教えてください。
+保存ダイアログで WAV または MP3 を選べます。
+MP3 の変換に失敗した場合は元の WAV を保持し、「音声」にその場所を表示します。
+「ストリーム診断」では、直近 4096 コールバックの中央値と 99 パーセンタイル、セッション全体の最大値、締切超過、入力と出力の欠落を確認できます。
+デバイスの再接続後は実行中の音声処理を停止し、「デバイスを再取得」から入力と出力を確認します。
 
 ## 文字起こし
 
 ソースから実行する場合は、文字起こしを使う仮想環境に認識エンジンを追加します。
 
 ```powershell
-python -m pip install faster-whisper==1.2.1
+python -m pip install -r requirements-asr.txt
 python -m pymic
 ```
 
-1. 「文字起こし」を開き、「モデル管理」から Whisper small をダウンロードします。軽量な base や導入済みの CTranslate2 モデルフォルダーも選択できます。
+1. 「文字起こし」を開き、「モデル管理」から Whisper small をダウンロードします。軽量な base、高精度の large-v3-turbo、導入済みの CTranslate2 モデルフォルダーも選択できます。
 2. 入力にマイクまたは PCM WAV を選びます。WAV の処理にはマイクやスピーカーが不要です。マイクは「音声」画面で選択します。
 3. 言語と演算デバイスを選び、文字起こしを ON にします。起動時は OFF で、初期言語は日本語です。NVIDIA GPU を選ぶには対応する CUDA と cuDNN が必要です。 [faster-whisper の GPU 要件](https://github.com/SYSTRAN/faster-whisper#gpu)
 4. 結果のコピー、または UTF-8 の TXT、SRT、JSON 保存ができます。OFF にすると受け付け済みの音声まで処理します。「認識を中止」は未確定の仕事を打ち切ります。
@@ -176,7 +138,7 @@ python -m pymic
 新しい認識を開始すると前回の結果はクリアされます。
 画面には最新 200 件を時刻順に表示し、コピーと保存は直近 10,000 件分を対象にします。
 
-モデルの比較と検証結果は [文字起こしの詳細設計](docs/transcription-design.md#9-実装と検証結果) を参照してください。
+モデルの比較と検証結果は [文字起こしの詳細設計](docs/transcription-design.md#10-日本語モデルの追加比較) を参照してください。
 
 ## 音声プリセット
 
@@ -188,3 +150,7 @@ python -m pymic
 既存の単一設定は「以前の設定」として表示されます。
 プリセットの保存先は従来の `settings.json` と同じフォルダーの `presets.json` です。
 直前の版を `presets.backup.json` に保持し、読み込みに失敗した際に復元を試みます。
+
+## 拡張開発
+
+ソース、音声処理段、Sink、文字起こしエンジンの実装例は [拡張契約](docs/extension-contracts.md) を参照してください。

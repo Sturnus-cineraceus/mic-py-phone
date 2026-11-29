@@ -1,0 +1,55 @@
+# 音声処理コンポーネントの拡張契約
+
+処理経路はマイクと WAV で制御スレッドが異なる。
+音声コールバックで実行してよい処理と、別のワーカーに渡す処理を次の契約で分ける。
+
+| コンポーネント | 責務とライフサイクル | 所有権とエラー |
+| --- | --- | --- |
+| [AudioSource](../pymic/audio_sources.py) | `start(on_frame, on_finished, realtime=...)` で供給を開始する。`request_stop()` は停止を要求し、`stop()` はソースワーカーを待つ。 | `AudioFrame` はフレーム×チャネルの float32 とサンプルレート、ソース開始からのサンプル位置を持つ。専用マイクは PortAudio のバッファーをコピーする。停止、EOF、例外を `on_finished` で一度通知する。 |
+| [Processor](../pymic/processors.py) | コンストラクターはサンプルレート、チャネル数、処理固有の設定を受ける。`set_params` はブロック間で設定を更新する。`process` は配列の形状とサンプル数を保つ。 | Pipeline が一つの処理スレッドから呼び出す。入力を借用し、破壊的な変更を避ける。状態をブロック間で保持し、ファイル I/O や待機は処理スレッドの外で行う。 |
+| [Pipeline](../pymic/pipeline.py) | 1 ストリームにつき 1 インスタンスを制御側が作成し、`start` と `stop` を呼ぶ。DSP の順序は `stages` が決める。 | 制御側は `apply_settings` に完全な設定を渡す。Pipeline は設定をコピーし、処理側でブロック境界に更新する。例外は呼び出し元へ伝える。バイパスは該当ブロックの出力を消音し、ファイル文字起こしはセッションにエラーを返す。 |
+| [Sink](../pymic/sink_manager.py) | `consume(frames, meta)` を持つオブジェクト、またはフレームを受ける関数を `register` する。停止時は `unregister` で受け付け済みのフレームを処理する。 | Sink ごとに有界キューを持ち、ワーカーに独立したコピーを渡す。`consume` はその Sink の 1 スレッドで順次呼び出す。キュー超過と例外は集計する。Sink は有限時間で戻り、同じワーカーから自身を解除しない。 |
+| [TranscriptionEngine](../pymic/transcription.py) | 認識セッションのファクトリーが選択済みのローカルモデルとデバイスから生成する。ワーカーの `transcribe(samples, language)` は 16 kHz の float32 モノラルを受け、発話内の相対秒とテキストを返す。 | ワーカーが処理を直列化し、利用終了後に `close` を呼ぶ。エンジンは渡されたバッファーを変更しない。例外はセッションのエラーに反映する。 |
+| [ModelManager](../pymic/model_manager.py) | モデル一覧、ローカル検証、取得、キャンセル、削除を担当する。`close` は取得をキャンセルしてワーカーを待つ。 | 取得と進捗の更新をロックで保護する。検証済みファイルの一時配置から確定配置までは同じ保存先で行う。利用中モデルの削除や保存先の変更は TranscriptionControls が調停する。 |
+
+## DSP 段の追加
+
+次の Processor は設定の `factor` をブロックに適用する。
+設定を変更した場合と異なる位置でブロックを分割した場合を、合成信号で検証できる。
+
+```python
+from pymic.pipeline import BypassPipeline
+from pymic.processors import Processor
+
+
+class Scale(Processor):
+    def process(self, frames):
+        return frames * self.params["factor"]
+
+
+class CustomPipeline(BypassPipeline):
+    stages = BypassPipeline.stages + (
+        ("_scale", "scale", Scale, {"factor": ("factor", 1.0)}),
+    )
+
+
+pipeline = CustomPipeline(48000, 1, {"scale": {"enabled": True, "factor": 0.5}})
+```
+
+アプリの組み込み段として追加するときは、`BypassPipeline.stages` に段を定義する。
+設定を GUI やプリセットで操作する場合は、API の設定スナップショット、値の検証、プリセットのスキーマにも同じ項目を定義する。
+
+## 入力と出力の追加
+
+新しいファイル入力は `AudioSource.frames()` で `AudioFrame` を順次返す。
+`AudioFileSource` を参考にファイルハンドルの解放をイテレーターの終了に結びつけ、`TranscriptionControls.start` の入力選択で組み込む。
+
+メーターやファイル出力を追加する場合は、`consume` を実装して `SinkManager.register(sink, maxsize=32)` に渡す。
+終了時は返された ID を使って `unregister` し、結果の欠落数とエラー数を確認してから、Sink が所有するファイルや接続を閉じる。
+
+## 認識エンジンの追加
+
+`TranscriptionEngine` を実装し、`TranscriptionSession(engine_factory=...)` に `(path, device)` を受け取るファクトリーを渡す。
+戻り値の各要素を `(start, end, text)` または `(start, end, text, language)` にそろえる。
+テストでは `MockTranscriptionEngine` と同様に、モデルなしで生成できるエンジンを注入する。
+管理対象モデルを追加する場合は、モデルの配布元、リビジョン、必要ファイルのサイズとハッシュをカタログに登録する。
