@@ -181,6 +181,8 @@ class TranscriptionSession:
             active=self.active,
             error=self.error,
             dropped=worker.dropped if worker else 0,
+            queue_peak=worker.queue_peak if worker else 0,
+            queue_wait_ms=round(worker.queue_wait_ms, 1) if worker else 0.0,
             evicted=evicted,
             minimum=minimum,
             segments=[

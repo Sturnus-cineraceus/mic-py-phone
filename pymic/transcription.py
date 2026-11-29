@@ -4,9 +4,11 @@ from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass
 from fractions import Fraction
+from math import ceil
 from pathlib import Path
 import queue
 import threading
+from time import perf_counter
 
 import numpy as np
 from scipy.signal import resample_poly
@@ -42,22 +44,55 @@ class FasterWhisperEngine(TranscriptionEngine):
         if not (model_path / "tokenizer.json").is_file():
             raise ValueError("tokenizer.json がありません")
 
-        self.model = WhisperModel(
-            str(model_path),
-            device=device,
-            compute_type="int8" if device == "cpu" else "float16",
-            cpu_threads=4,
-            local_files_only=True,
-        )
+        self.device = device
+        try:
+            self.model = WhisperModel(
+                str(model_path),
+                device=device,
+                compute_type="int8" if device == "cpu" else "float16",
+                cpu_threads=4,
+                local_files_only=True,
+            )
+        except RuntimeError as exc:
+            self._raise_device_error(exc)
 
     def transcribe(self, samples, language):
-        segments, info = self.model.transcribe(
-            samples, language=language, beam_size=5, condition_on_previous_text=False
-        )
-        for segment in segments:
-            text = segment.text.strip()
-            if text:
-                yield segment.start, segment.end, text, info.language
+        try:
+            segments, info = self.model.transcribe(
+                samples,
+                language=language,
+                beam_size=5,
+                condition_on_previous_text=False,
+            )
+            for segment in segments:
+                text = segment.text.strip()
+                if text:
+                    yield segment.start, segment.end, text, info.language
+        except RuntimeError as exc:
+            self._raise_device_error(exc)
+
+    def _raise_device_error(self, exc):
+        if self.device == "cuda":
+            message = str(exc).lower()
+            if any(
+                term in message
+                for term in (
+                    "out of memory",
+                    "cudaerrormemoryallocation",
+                    "failed to allocate",
+                )
+            ):
+                raise RuntimeError(
+                    "GPU メモリが不足しています。CPU または軽いモデルを選んでください"
+                ) from exc
+            if any(
+                term in message
+                for term in ("cublas", "cudnn", "cuda driver", "cuda failed")
+            ):
+                raise RuntimeError(
+                    f"CUDA の実行に失敗しました。CUDA・cuDNN を確認するか CPU を選んでください ({exc})"
+                ) from exc
+        raise exc
 
     def close(self):
         self.model = None
@@ -143,6 +178,50 @@ class UtteranceDetector:
         return [self._finish()]
 
 
+class StreamingResampler:
+    """Keep the polyphase filter's real context at internal boundaries."""
+
+    def __init__(self, samplerate):
+        ratio = Fraction(16000, samplerate)
+        self.up, self.down = ratio.numerator, ratio.denominator
+        self.step = samplerate
+        # upfirdn aligns output to multiples of down on the upsampled grid.
+        # Round source context to down so the same phase is used on each window.
+        half_width = 10 * max(self.up, self.down)
+        self.context = (
+            0
+            if self.up == self.down
+            else ceil(half_width / (self.up * self.down)) * self.down
+        )
+        self.left = np.empty(0, dtype=np.float32)
+        self.pending = np.empty(0, dtype=np.float32)
+
+    def _convert(self, length, right):
+        samples = np.concatenate((self.left, self.pending[: length + right]))
+        output = resample_poly(samples, self.up, self.down)
+        start = len(self.left) * self.up // self.down
+        count = (length * self.up + self.down - 1) // self.down
+        if self.context:
+            self.left = samples[
+                len(self.left) + length - self.context : len(self.left) + length
+            ].copy()
+        self.pending = self.pending[length:]
+        return output[start : start + count]
+
+    def feed(self, mono):
+        if not self.context:
+            yield mono
+            return
+        self.pending = np.concatenate((self.pending, mono))
+        while len(self.pending) >= self.step + self.context:
+            yield self._convert(self.step, self.context)
+
+    def flush(self):
+        return (
+            self._convert(len(self.pending), 0) if len(self.pending) else self.pending
+        )
+
+
 class TranscriptionWorker:
     """Bounded, non-blocking frame submission; worker drains and flushes on stop."""
 
@@ -163,8 +242,10 @@ class TranscriptionWorker:
         self.detector_factory = detector_factory
         self.on_result = on_result
         self.queue = queue.Queue(maxsize=max_queue)
-        self.results = []
+        self.results = deque(maxlen=10000)
         self.dropped = 0
+        self.queue_peak = 0
+        self.queue_wait_ms = 0.0
         self.error = None
         self.state = "idle"
         self._lock = threading.Lock()
@@ -198,7 +279,8 @@ class TranscriptionWorker:
             if not self._accepting:
                 return False
             try:
-                self.queue.put_nowait(block)
+                self.queue.put_nowait((*block, perf_counter()))
+                self.queue_peak = max(self.queue_peak, self.queue.qsize())
                 return True
             except queue.Full:
                 if not wait:
@@ -228,10 +310,7 @@ class TranscriptionWorker:
             engine = self.engine_factory()
             detector = self.detector_factory()
             self.state = "listening"
-            ratio = Fraction(16000, self.samplerate)
-            # Carry source samples across blocks, so resampling boundaries are stable.
-            chunks = []
-            count = 0
+            resampler = StreamingResampler(self.samplerate)
             expected = 0
             offset = 0.0
 
@@ -248,8 +327,8 @@ class TranscriptionWorker:
                         base = offset + start
                         limit = len(audio) / 16000
                         segment = TranscriptSegment(
-                            base + min(begin, limit),
-                            base + min(end, limit),
+                            base + max(0, min(begin, limit)),
+                            base + max(0, min(max(end, begin), limit)),
                             text,
                             language[0] if language else self.language,
                         )
@@ -260,21 +339,15 @@ class TranscriptionWorker:
                     self.state = "listening"
 
             def flush():
-                if count:
-                    recognize(
-                        detector.feed(
-                            resample_poly(
-                                np.concatenate(chunks),
-                                ratio.numerator,
-                                ratio.denominator,
-                            ).astype(np.float32)
-                        )
-                    )
+                recognize(detector.feed(resampler.flush()))
                 recognize(detector.flush())
 
             while not self._cancel.is_set():
                 try:
-                    position, block = self.queue.get(timeout=0.05)
+                    position, block, queued = self.queue.get(timeout=0.05)
+                    self.queue_wait_ms = max(
+                        self.queue_wait_ms, (perf_counter() - queued) * 1000
+                    )
                 except queue.Empty:
                     if not self._accepting:
                         break
@@ -282,28 +355,12 @@ class TranscriptionWorker:
                 if position != expected:
                     flush()
                     detector = self.detector_factory()
-                    chunks, count = [], 0
+                    resampler = StreamingResampler(self.samplerate)
                     offset = position / self.samplerate
                 expected = position + len(block)
                 mono = block.mean(axis=1) if block.ndim > 1 else block
-                chunks.append(mono)
-                count += len(mono)
-                # Process full seconds; polyphase resampling has a small boundary transient.
-                while count >= self.samplerate:
-                    joined = np.concatenate(chunks)
-                    part, remainder = (
-                        joined[: self.samplerate],
-                        joined[self.samplerate :],
-                    )
-                    chunks = [remainder]
-                    count = len(remainder)
-                    recognize(
-                        detector.feed(
-                            resample_poly(
-                                part, ratio.numerator, ratio.denominator
-                            ).astype(np.float32)
-                        )
-                    )
+                for samples in resampler.feed(mono):
+                    recognize(detector.feed(samples))
             if not self._cancel.is_set():
                 flush()
         except Exception as exc:

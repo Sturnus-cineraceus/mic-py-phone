@@ -38,7 +38,24 @@ CATALOG = {
             ),
         },
     ),
+    "large-v3-turbo": (
+        "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+        {
+            "config.json": (2263, "0351d1d6870005e865747b781b5d7c23ea0459cd"),
+            "tokenizer.json": (2710337, "17456db595adc78a973f97d69d8cb50bc87c0b1c"),
+            "preprocessor_config.json": (
+                340,
+                "931c77a740890c46365c7ae0c9d350ba3cca908f",
+            ),
+            "vocabulary.json": (1068114, "0adcd01e7c237205d593b707e66dd5d7bc785d2d"),
+            "model.bin": (
+                1617884929,
+                "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+            ),
+        },
+    ),
 }
+MODEL_REPOSITORIES = {"large-v3-turbo": "dropbox-dash/faster-whisper-large-v3-turbo"}
 
 
 class DownloadCancelled(Exception):
@@ -177,7 +194,8 @@ class ModelManager:
 
     def _download(self, name):
         revision, files = CATALOG[name]
-        url = f"https://huggingface.co/Systran/faster-whisper-{name}/resolve/{revision}"
+        repo = MODEL_REPOSITORIES.get(name, f"Systran/faster-whisper-{name}")
+        url = f"https://huggingface.co/{repo}/resolve/{revision}"
         received = 0
         state, error = "complete", None
         try:
