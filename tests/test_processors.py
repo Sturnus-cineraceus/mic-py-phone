@@ -1,52 +1,60 @@
 import numpy as np
-
-from pymic.processors import (
-    GateProcessor,
-    HighpassProcessor,
-    CompressorProcessor,
-    DeHissProcessor,
-)
+import pytest
+from pymic.processors import GateProcessor, HighpassProcessor, CompressorProcessor, DeHissProcessor
+from pymic.pipeline import BypassPipeline
 
 
-def test_gate_processor_silences_below_threshold():
-    # generate frames: first half low, second half high
-    low = np.zeros((50, 1), dtype=np.float32) + 1e-6
-    high = np.ones((50, 1), dtype=np.float32) * 0.2
-    frames = np.vstack((low, high))
+def signal():
+    t = np.arange(48000) / 48000
+    return (0.3 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)[:, None]
 
-    gate = GateProcessor(samplerate=44100, channels=1, threshold=-20.0)
-    out = gate.process(frames)
 
-    # RMS of high (~0.2) is above threshold -20dB (~0.1), low is below
-    assert out.shape == frames.shape
-    assert np.allclose(out[:50, :], 0, atol=1e-7)
-    assert np.allclose(out[50:, :], high, rtol=1e-2)
+@pytest.mark.parametrize('cls', [GateProcessor, HighpassProcessor, CompressorProcessor, DeHissProcessor])
+def test_block_splitting_preserves_state(cls):
+    x = signal()
+    whole = cls(samplerate=48000, channels=1).process(x)
+    proc = cls(samplerate=48000, channels=1)
+    pieces = np.concatenate([proc.process(block) for block in np.array_split(x, 97)])
+    np.testing.assert_allclose(pieces, whole, atol=2e-6, rtol=2e-5)
+    assert np.isfinite(pieces).all()
+
+
+def test_gate_preserves_sine_zero_crossings_after_opening():
+    x = signal()
+    y = GateProcessor(samplerate=48000, threshold=-30).process(x)
+    assert np.max(np.abs(y[-4800:] - x[-4800:])) < 0.002
+
+
+def test_compressor_settles_without_waveshaping():
+    x = signal()
+    y = CompressorProcessor(samplerate=48000, threshold=-30, ratio=4).process(x)
+    tail = y[-4800:, 0]
+    spectrum = np.abs(np.fft.rfft(tail))
+    assert spectrum[300] / spectrum[100] < 0.02
+    assert np.sqrt(np.mean(tail ** 2)) < np.sqrt(np.mean(x[-4800:] ** 2))
 
 
 def test_highpass_reduces_dc():
-    # constant DC input should be reduced by a highpass
-    frames = np.ones((100, 1), dtype=np.float32) * 0.5
-    hpf = HighpassProcessor(samplerate=44100, channels=1, cutoff=80.0)
-    out = hpf.process(frames)
-    assert out.shape == frames.shape
-    # mean absolute value should be significantly smaller
-    assert np.mean(np.abs(out)) < 0.2
+    x = np.full((4800, 1), 0.5, np.float32)
+    assert abs(HighpassProcessor(samplerate=48000).process(x)[-1, 0]) < 0.001
 
 
-def test_compressor_reduces_above_threshold():
-    # create loud frames that exceed threshold
-    frames = np.ones((10, 1), dtype=np.float32) * 1.0
-    comp = CompressorProcessor(samplerate=44100, channels=1, ratio=4.0)
-    # ensure threshold attribute exists to match runtime usage
-    comp.threshold = -6.0
-    out = comp.process(frames)
-    assert out.shape == frames.shape
-    # some gain reduction should be applied (output < input)
-    assert np.mean(np.abs(out)) < np.mean(np.abs(frames))
+def test_gain_and_meter_measure_preclip_output():
+    p = BypassPipeline(settings={'gain_db': 6.020599913})
+    y = p.process_frame(np.full((100, 1), 0.6, np.float32))
+    assert np.allclose(y, 1.2)
+    assert p.get_levels()['output_clip_samples'] == 100
+    assert p.get_levels()['output_rms'] == pytest.approx(1.2)
 
 
-def test_dehiss_process_no_crash_and_shape():
-    frames = np.random.randn(128, 1).astype(np.float32) * 0.01
-    dh = DeHissProcessor(samplerate=44100, channels=1, strength=0.5)
-    out = dh.process(frames)
-    assert out.shape == frames.shape
+def test_setting_change_retains_filter_state_and_applies_parameters():
+    p = BypassPipeline(samplerate=48000, settings={'hpf': {'enabled': True, 'cutoff_hz': 80}})
+    x = np.ones((1024, 1), np.float32)
+    p.process_frame(x)
+    hpf = p._hpf
+    p.apply_settings({'gain_db': 3, 'hpf': {'enabled': True, 'cutoff_hz': 80}, 'compressor': {'enabled': True, 'attack_ms': 20, 'release_ms': 150, 'makeup_db': 2}})
+    y = p.process_frame(x)
+    assert p._hpf is hpf
+    assert abs(y[0, 0]) < 0.001
+    assert p._comp.makeup_db == 2
+    assert p._comp._effect.attack_ms == pytest.approx(20)

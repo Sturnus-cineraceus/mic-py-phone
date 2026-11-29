@@ -94,10 +94,10 @@
         </div>
         <div style="margin-top:10px; border-top:1px solid #eee; padding-top:8px">
           <label style="display:inline-block; margin-right:8px"><input type="checkbox" id="hpfEnabled"> 低音ノイズカット ON</label>
-          <label style="display:inline-block; margin-left:12px"><input type="checkbox" id="nrEnabled"> ノイズリダクション ON</label>
+          <label style="display:inline-block; margin-left:12px"><input type="checkbox" id="nrEnabled" disabled> ノイズリダクション（バイパスでは未対応）</label>
           <div style="margin-top:6px">
             <label style="display:block; margin-bottom:4px">ノイズリダクション強さ: <span id="nrStrengthVal">中(50%)</span></label>
-            <input id="nrStrength" type="range" min="0" max="100" step="1" value="50" style="width:100%">
+            <input id="nrStrength" disabled type="range" min="0" max="100" step="1" value="50" style="width:100%">
           </div>
           <div style="margin-top:6px">
             <label style="display:block; margin-bottom:4px">低音ノイズカット強さ: <span id="hpfVal">中(50%)</span></label>
@@ -112,9 +112,9 @@
           </div>
         </div>
         <div style="margin-top:10px; border-top:1px solid #eee; padding-top:8px">
-          <label style="display:inline-block; margin-right:8px"><input type="checkbox" id="dehissEnabled"> 最終ノイズ調整 ON</label>
+          <label style="display:inline-block; margin-right:8px"><input type="checkbox" id="dehissEnabled"> 高域を抑える（ローパス） ON</label>
           <div style="margin-top:6px">
-            <label style="display:block; margin-bottom:4px">最終ノイズ調整の強さ: <span id="dehissVal">中(50%)</span></label>
+            <label style="display:block; margin-bottom:4px">高域を抑える強さ: <span id="dehissVal">中(50%)</span></label>
             <input id="dehissStrength" type="range" min="0" max="100" step="1" value="50" style="width:100%">
           </div>
         </div>

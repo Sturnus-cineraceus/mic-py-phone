@@ -1,258 +1,113 @@
 from typing import Optional
-import logging
+import numpy as np
+from scipy.signal import lfilter
+from pedalboard import Compressor, NoiseGate
 
-# Processor ベースクラス
-# - 各種オーディオ処理ユニットの共通機能を提供する。
-# - サンプルレート、チャネル数、任意のパラメータを保持し、
-#   `set_params` で柔軟にパラメータ更新できるようにする。
+
 class Processor:
-    def __init__(self, samplerate: int = 44100, channels: int = 1, **params):
-        # サンプルレート（Hz）とチャンネル数を保存
-        self.samplerate = samplerate
-        self.channels = channels
-        # 処理ごとの追加パラメータを辞書で保持
-        self.params = params
+    def __init__(self, samplerate=44100, channels=1, **params):
+        self.samplerate, self.channels, self.params = samplerate, channels, params
 
-    def set_params(self, **params) -> None:
-        """
-        パラメータ更新用メソッド。
-        - 呼び出されると logger.debug で変更内容を出力し、内部の `params` を更新する。
-        - 個別のサブクラスは必要に応じて上書きし、親の `set_params` を呼ぶ。
-        """
-        logger = logging.getLogger(__name__)
-        for k, v in params.items():
-            logger.debug("Processor %s set param %s=%s", self.__class__.__name__, k, v)
+    def set_params(self, **params):
         self.params.update(params)
 
     def process(self, frames):
-        """
-        デフォルトの処理メソッド（何もしない）。
-        - `frames` はブロック（フレーム数 × チャネル数）の numpy 配列を想定。
-        - サブクラスでオーバーライドして音声処理を実装する。
-        """
         return frames
 
 
-# Gate（ゲート）処理
-# - フレーム毎の RMS レベルがしきい値未満のチャンクをミュートする。
-class GateProcessor(Processor):
-    def __init__(self, samplerate=44100, channels=1, threshold: float = -40.0, **params):
+class _Dynamics(Processor):
+    def process(self, frames):
+        f = np.asarray(frames, dtype=np.float32)
+        if not f.size:
+            return f
+        # Pedalboard accepts channels x samples; reset=False carries envelope state.
+        result = self._effect(np.ascontiguousarray(f.T), self.samplerate, reset=False)
+        return np.asarray(result.T, dtype=np.float32)
+
+
+class GateProcessor(_Dynamics):
+    def __init__(self, samplerate=44100, channels=1, threshold=-40.0, attack_ms=10.0, release_ms=100.0, **params):
         super().__init__(samplerate, channels, **params)
-        # threshold はデシベル（dB）で指定。-40dB など。
+        self._effect = NoiseGate(threshold_db=threshold, ratio=10.0, attack_ms=attack_ms, release_ms=release_ms)
         self.threshold = threshold
 
-    def set_params(self, threshold: Optional[float] = None, **params):
-        """
-        ゲートのしきい値を更新する。
-        - `threshold` が None でなければ内部値を更新し、残りは親に委譲する。
-        """
+    def set_params(self, threshold=None, attack_ms=None, release_ms=None, **params):
         if threshold is not None:
             self.threshold = threshold
+            self._effect.threshold_db = threshold
+        if attack_ms is not None:
+            self._effect.attack_ms = max(0.1, attack_ms)
+        if release_ms is not None:
+            self._effect.release_ms = max(0.1, release_ms)
+        super().set_params(**params)
+
+
+class CompressorProcessor(_Dynamics):
+    def __init__(self, samplerate=44100, channels=1, ratio=2.0, threshold=-20.0, attack_ms=10.0, release_ms=120.0, makeup_db=0.0, **params):
+        super().__init__(samplerate, channels, **params)
+        self._effect = Compressor(threshold_db=threshold, ratio=max(1.0, ratio), attack_ms=attack_ms, release_ms=release_ms)
+        self.threshold, self.ratio, self.makeup_db = threshold, ratio, makeup_db
+
+    def set_params(self, ratio=None, threshold=None, attack_ms=None, release_ms=None, makeup_db=None, **params):
+        if threshold is not None:
+            self.threshold = threshold
+            self._effect.threshold_db = threshold
+        if ratio is not None:
+            self.ratio = ratio
+            self._effect.ratio = max(1.0, ratio)
+        if attack_ms is not None:
+            self._effect.attack_ms = max(0.1, attack_ms)
+        if release_ms is not None:
+            self._effect.release_ms = max(0.1, release_ms)
+        if makeup_db is not None:
+            self.makeup_db = makeup_db
         super().set_params(**params)
 
     def process(self, frames):
-        """
-        - 入力ブロックごとにチャネル分の RMS を計算し、
-          デシベル換算した閾値と比較してミュートするブロックを決定する。
-        - ミュートされたブロックが存在する場合は警告ログを出す。
-        """
-        try:
-            import numpy as np
-
-            f = np.asarray(frames, dtype=np.float32)
-            if f.size == 0:
-                return f
-            # フレーム単位で RMS を計算（各フレームは複数チャンネルを持つ）
-            rms = np.sqrt(np.mean(np.square(f.astype(np.float64)), axis=1))
-            # dB -> 線形振幅に変換
-            thr_lin = 10.0 ** (self.threshold / 20.0)
-            # 各フレームがしきい値以上かどうかのマスク
-            mask = rms >= thr_lin
-            out = f.copy()
-            # マスクが False のフレームをゼロにする（ミュート）
-            out[~mask, :] = 0
-            if np.max(np.abs(out)) == 0:
-                logging.getLogger(__name__).warning(
-                    "GateProcessor: block fully muted (threshold=%s)", self.threshold
-                )
-            return out
-        except Exception:
-            # 何らかのエラーが発生した場合は入力をそのまま返す（フォールバック）
-            return frames
+        return super().process(frames) * (10.0 ** (self.makeup_db / 20.0))
 
 
-# 単純なハイパスフィルタ（1次差分形）
-# - ブロック間でフィルタ状態（過去の入力・出力）を保持し、連続した信号に対して
-#   安定したフィルタリングを行う。
 class HighpassProcessor(Processor):
-    def __init__(self, samplerate=44100, channels=1, cutoff: float = 80.0, **params):
+    def __init__(self, samplerate=44100, channels=1, cutoff=80.0, **params):
         super().__init__(samplerate, channels, **params)
-        # カットオフ周波数（Hz）
         self.cutoff = cutoff
-        # ブロック間で保持する前回の入力・出力（チャネル分）
-        import numpy as _np
-
-        self._x_prev = _np.zeros((self.channels,), dtype=_np.float32)
-        self._y_prev = _np.zeros((self.channels,), dtype=_np.float32)
+        self._zi = np.zeros((1, channels), dtype=np.float32)
 
     def set_params(self, cutoff: Optional[float] = None, **params):
-        """
-        ハイパスのカットオフ周波数を更新する。
-        - カットオフは最低 1Hz、最大はナイキスト周波数未満に制限される。
-        """
         if cutoff is not None:
             self.cutoff = cutoff
         super().set_params(**params)
 
     def process(self, frames):
-        """
-        - ブロック内の各フレームに対して 1 次ハイパス差分フィルタを適用する。
-        - フィルタ係数 alpha をサンプルレートとカットオフから計算し、
-          直前サンプル（_x_prev）と直前出力（_y_prev）を使って逐次処理する。
-        - 出力が極端に小さい場合は警告ログを出す（異常検知用）。
-        """
-        try:
-            import numpy as np
-
-            f = np.asarray(frames, dtype=np.float32)
-            if f.size == 0:
-                return f
-            fs = float(self.samplerate)
-            # カットオフは 1Hz 以上、ナイキスト未満に制限
-            f0 = max(1.0, min(self.cutoff, fs / 2.0 - 1.0))
-            omega = 2.0 * 3.141592653589793 * f0
-            # シンプルな 1 次フィルタの係数（実務では biquad を推奨）
-            alpha = fs / (fs + omega)
-            out = np.zeros_like(f)
-            x_prev = self._x_prev
-            y_prev = self._y_prev
-            # フレーム単位で差分計算を行い、状態を更新する
-            for i in range(f.shape[0]):
-                x = f[i, :]
-                y = alpha * (y_prev + x - x_prev)
-                out[i, :] = y
-                x_prev = x.copy()
-                y_prev = y.copy()
-            # 状態を保存して次ブロックへ持ち越す
-            self._x_prev = x_prev
-            self._y_prev = y_prev
-            if np.max(np.abs(out)) < 1e-7:
-                logging.getLogger(__name__).warning(
-                    "HighpassProcessor: output near-zero for cutoff=%s (samplerate=%s)",
-                    self.cutoff,
-                    self.samplerate,
-                )
-            return out
-        except Exception:
-            return frames
+        f = np.asarray(frames, dtype=np.float32)
+        if not f.size:
+            return f
+        cutoff = max(1.0, min(self.cutoff, self.samplerate / 2 - 1))
+        alpha = self.samplerate / (self.samplerate + 2 * np.pi * cutoff)
+        out, self._zi = lfilter([alpha, -alpha], [1, -alpha], f, axis=0, zi=self._zi)
+        return out.astype(np.float32)
 
 
-# シンプルなコンプレッサー処理
-# - 各フレームの実効値（RMS）をデシベル換算し、閾値を超える部分に対して比率に応じた
-#   ゲイン低下を適用する（ソフトコンプレッション）。
-class CompressorProcessor(Processor):
-    def __init__(
-        self,
-        samplerate=44100,
-        channels=1,
-        ratio: float = 2.0,
-        threshold: float = -20.0,
-        **params,
-    ):
-        super().__init__(samplerate, channels, **params)
-        # ratio: 圧縮比（1.0 は無効）
-        self.ratio = ratio
-        # threshold: dB 単位のしきい値
-        self.threshold = threshold
-
-    def set_params(self, ratio: Optional[float] = None, threshold: Optional[float] = None, **params):
-        """
-        コンプレッサーの比率（ratio）および閾値（threshold）を更新する。
-        """
-        if ratio is not None:
-            self.ratio = ratio
-        if threshold is not None:
-            self.threshold = threshold
-        super().set_params(**params)
-
-    def process(self, frames):
-        """
-        - 各フレームの RMS を計算し、dB が閾値を超える場合に圧縮を適用する。
-        - 圧縮は dB 単位で計算し、適用するゲインを線形スケールに変換して掛ける。
-        """
-        try:
-            import numpy as np
-
-            f = np.asarray(frames, dtype=np.float32)
-            if f.size == 0:
-                return f
-            out = np.empty_like(f)
-            thr = float(self.threshold)
-            ratio = float(max(1.0, self.ratio))
-            for i in range(f.shape[0]):
-                s = f[i, :]
-                level = float(np.sqrt(np.mean(np.square(s.astype(np.float64)))))
-                db = 20.0 * np.log10(level + 1e-12)
-                if db > thr:
-                    exceed = db - thr
-                    reduced_db = thr + exceed / ratio
-                    gain_db = reduced_db - db
-                    gain = 10.0 ** (gain_db / 20.0)
-                else:
-                    gain = 1.0
-                out[i, :] = s * gain
-            return out
-        except Exception:
-            return frames
-
-
-# ノイズ低減（簡易 LPF による「デヒス」）
-# - 強さに応じて低域を滑らかにし、環境ノイズの成分を抑える試みを行う。
-# - 出力振幅が非常に小さい場合はフロア値を掛けて極端なゼロ化を避ける。
 class DeHissProcessor(Processor):
-    def __init__(self, samplerate=44100, channels=1, strength: float = 0.5, **params):
+    """A mild low-pass blend, not a speech noise suppressor."""
+    def __init__(self, samplerate=44100, channels=1, strength=0.5, lpf_hz=9000.0, **params):
         super().__init__(samplerate, channels, **params)
-        # strength: 0.0-1.0 の範囲で強さを指定（大きいほど強く低域を通す）
-        self.strength = strength
+        self.strength, self.lpf_hz = strength, lpf_hz
+        self._zi = np.zeros((1, channels), dtype=np.float32)
 
-    def set_params(self, strength: Optional[float] = None, **params):
-        """
-        ノイズ低減強度を更新する。
-        """
+    def set_params(self, strength=None, lpf_hz=None, **params):
         if strength is not None:
             self.strength = strength
+        if lpf_hz is not None:
+            self.lpf_hz = lpf_hz
         super().set_params(**params)
 
     def process(self, frames):
-        """
-        - 単純な一次ローパスを用いて入力を平滑化し、ノイズ成分を低減する。
-        - 強さに応じてカットオフを計算し、逐次フィルタリングを行う。
-        - 出力レベルが極端に低い場合は一定のフロアを乗算してゼロ化を避ける。
-        """
-        try:
-            import numpy as np
-
-            f = np.asarray(frames, dtype=np.float32)
-            if f.size == 0:
-                return f
-            fs = float(self.samplerate)
-            cutoff = max(100.0, min(12000.0, 1000.0 * float(self.strength)))
-            alpha = 1.0 - np.exp(-2.0 * np.pi * cutoff / fs)
-            out = np.empty_like(f)
-            prev = np.zeros((self.channels,), dtype=np.float32)
-            for i in range(f.shape[0]):
-                x = f[i, :]
-                y = prev + alpha * (x - prev)
-                out[i, :] = y
-                prev = y
-            if np.max(np.abs(out)) < 1e-7:
-                logging.getLogger(__name__).debug(
-                    "DeHissProcessor: output near-zero after LPF (strength=%s)", self.strength
-                )
-            env = np.sqrt(np.mean(np.square(out.astype(np.float64))))
-            floor = max(0.15, 1.0 - 0.9 * float(self.strength))
-            if env < 1e-6:
-                return out * floor
-            return out * 1.0
-        except Exception:
-            return frames
+        f = np.asarray(frames, dtype=np.float32)
+        if not f.size:
+            return f
+        cutoff = max(100.0, min(self.lpf_hz, self.samplerate / 2 - 1))
+        alpha = 1 - np.exp(-2 * np.pi * cutoff / self.samplerate)
+        filtered, self._zi = lfilter([alpha], [1, -(1-alpha)], f, axis=0, zi=self._zi)
+        strength = np.clip(self.strength, 0, 1)
+        return (f * (1-strength) + filtered * strength).astype(np.float32)
