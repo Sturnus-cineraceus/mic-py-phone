@@ -153,6 +153,8 @@
         control('Device').value = data.device;
       }
       control('Configuration').disabled = data.active;
+      for (const id of ['RecordSession', 'Detailed', 'SessionRoot', 'OpenSession']) control(id).disabled = data.active;
+      control('RecordingPath').textContent = data.recording_path || data.session_root || '';
       enabled.checked = data.active && !['draining', 'cancelling'].includes(data.state);
       enabled.disabled = !data.active && !data.dependency || ['draining', 'cancelling'].includes(data.state);
       control('Cancel').disabled = !data.active || data.state === 'cancelling';
@@ -165,7 +167,7 @@
       if (!data.dependency) control('Models').open = true;
       renderModels(data);
       renderResults(data);
-      const error = commandError || data.error || data.preference_error;
+      const error = commandError || data.error || data.recording_error || (data.recording_dropped ? '診断記録に欠落があります: ' + data.recording_dropped : '') || data.preference_error;
       control('Error').hidden = !error;
       control('Error').textContent = error || '';
     } catch (error) {
@@ -201,6 +203,7 @@
   const settings = () => ({
     source: control('Source').value, model: control('Model').value,
     language: control('Language').value, device: control('Device').value,
+    record_session: control('RecordSession').checked, detailed: control('Detailed').checked,
   });
   control('Source').addEventListener('change', () => {
     control('WavRow').hidden = control('Source').value !== 'wav';
@@ -236,13 +239,54 @@
     command('delete', {model: deleting});
   });
   control('Clear').addEventListener('click', () => command('clear', {}, resetResults));
-  control('Copy').addEventListener('click', () => command('copy', {}, async (response) => {
+  control('Copy').addEventListener('click', () => command('copy', {timestamps: control('Timestamps').checked}, async (response) => {
     if (!response.copied) await copyText(response.text);
     showToast('認識結果をコピーしました。');
   }));
-  control('Save').addEventListener('click', () => command('export', {format: control('Format').value.toLowerCase()}, (response) => {
+  control('Save').addEventListener('click', () => command('export', {format: control('Format').value.toLowerCase(), timestamps: control('Timestamps').checked}, (response) => {
     if (response.saved) showToast('認識結果を保存しました。');
   }));
+
+  let savedPage = 0;
+  let selectedSegment = null;
+  async function loadPage() {
+    const data = await call('session_page', {page: savedPage});
+    selectedSegment = null;
+    control('Play').disabled = true;
+    control('SessionInfo').style.whiteSpace = 'pre-wrap';
+    control('SessionInfo').style.overflowWrap = 'anywhere';
+    control('SessionInfo').textContent = JSON.stringify({id: data.manifest.id,
+      started: data.manifest.started, state: data.manifest.state,
+      model: data.manifest.metadata.model, count: data.count}, null, 2);
+    control('PreviousPage').disabled = savedPage === 0;
+    control('NextPage').disabled = (savedPage + 1) * 200 >= data.count;
+    control('SavedResults').replaceChildren(...data.segments.map(segment => {
+      const row = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = timestamp(segment.start) + ' – ' + timestamp(segment.end) + ' ' + segment.text;
+      button.addEventListener('click', () => command('session_detail', {utterance_id: segment.utterance_id}, response => {
+        selectedSegment = segment;
+        control('Play').disabled = false;
+        control('SessionDetail').textContent = JSON.stringify(response.events, null, 2);
+      }));
+      row.append(button);
+      return row;
+    }));
+  }
+  control('SessionRoot').addEventListener('click', () => command('choose_session_root'));
+  control('OpenSession').addEventListener('click', () => command('open_session', {}, async response => {
+    if (response.selected) { savedPage = 0; await loadPage(); }
+  }));
+  control('PreviousPage').addEventListener('click', () => command('session_page', {}, async () => { savedPage--; await loadPage(); }));
+  control('NextPage').addEventListener('click', () => command('session_page', {}, async () => { savedPage++; await loadPage(); }));
+  control('Play').addEventListener('click', () => {
+    if (!selectedSegment) return;
+    const context = Math.max(0, Math.min(10, Number(control('Context').value) || 0));
+    command('play_session', {route: control('PlaybackRoute').value,
+      start: Math.max(0, selectedSegment.start - context), end: selectedSegment.end + context});
+  });
+  control('StopPlayback').addEventListener('click', () => command('stop_playback'));
 
   function init() {
     update();

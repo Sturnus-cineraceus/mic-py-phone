@@ -7,6 +7,7 @@ import sys
 import threading
 
 from . import audio_device
+from .diagnostics import events, load_session, read_interval
 from .audio_sources import AudioFileSource, MicrophoneSource
 from .model_manager import (
     CATALOG,
@@ -30,10 +31,13 @@ class TranscriptionControls:
         self.wav = None
         self.source_kind = "mic"
         self.closed = False
+        self.session_root = application_directory() / "sessions"
+        self.opened_session = None
         self.preference_error = None
         try:
             data = json.loads(self.preferences.read_text(encoding="utf-8"))
             self.root = resolve_path(data.get("root") or "models")
+            self.session_root = resolve_path(data.get("session_root") or "sessions")
             self.external = (
                 resolve_path(data["external"]) if data.get("external") else None
             )
@@ -56,6 +60,7 @@ class TranscriptionControls:
     def _save(self, *, root, external, model, language, device):
         data = dict(
             root=portable_path(root),
+            session_root=portable_path(self.session_root),
             external=portable_path(external) if external else None,
             model=model,
             language=language,
@@ -144,17 +149,57 @@ class TranscriptionControls:
                 if index is None or index < 0:
                     raise ValueError("音声画面でマイクを選択してください")
                 source = MicrophoneSource(index)
+        recording = None
+        if data.get("record_session"):
+            from .model_manager import CATALOG
+            from importlib.metadata import version
+
+            recording = dict(
+                root=self.session_root,
+                detailed=bool(data.get("detailed", True)),
+                metadata=dict(
+                    model=self.model,
+                    model_revision=CATALOG[self.model][0]
+                    if self.model in CATALOG
+                    else None,
+                    model_path=str(
+                        self.external
+                        if self.model == "external"
+                        else self.root / self.model
+                    ),
+                    language=None if self.language == "auto" else self.language,
+                    device=self.device,
+                    compute_type="int8" if self.device == "cpu" else "float16",
+                    cpu_threads=4,
+                    faster_whisper=version("faster-whisper"),
+                    input_device=api.selected_input,
+                    output_device=api.selected_output,
+                    source=self.source_kind,
+                    settings=api._collect_settings(),
+                    vad=dict(
+                        engine="webrtcvad",
+                        mode=2,
+                        frame_samples=480,
+                        preroll_frames=10,
+                        silence_frames=17,
+                        max_frames=500,
+                    ),
+                    inference=dict(beam_size=5, condition_on_previous_text=False),
+                ),
+            )
         self.session.start(
             source,
             self._model_loader(),
             None if self.language == "auto" else self.language,
             self.device,
             api._collect_settings(),
+            **({"recording": recording} if recording else {}),
         )
 
     def status(self, data):
         return dict(
             **self.session.status(int(data.get("after", 0))),
+            session_root=str(self.session_root),
             root=str(self.root),
             wav=str(self.wav) if self.wav else None,
             external=str(self.external) if self.external else None,
@@ -168,11 +213,65 @@ class TranscriptionControls:
         )
 
     def action(self, api, action, data):
-        if action in ("choose_wav", "choose_root", "choose_external", "export"):
+        if action in (
+            "choose_wav",
+            "choose_root",
+            "choose_external",
+            "export",
+            "choose_session_root",
+            "open_session",
+        ):
             return self._dialog_action(api, action, data)
         with self.lock:
             if self.closed:
                 raise ValueError("アプリを終了しています")
+            if action == "session_page":
+                if self.opened_session is None:
+                    raise ValueError("セッションを開いてください")
+                page = max(0, int(data.get("page", 0)))
+                rows = []
+                count = 0
+                for event in events(self.opened_session):
+                    if event["kind"] == "result":
+                        if page * 200 <= count < (page + 1) * 200:
+                            rows.append(event["segment"])
+                        count += 1
+                return dict(
+                    manifest=load_session(self.opened_session),
+                    segments=rows,
+                    page=page,
+                    count=count,
+                )
+            if action == "session_detail":
+                if self.opened_session is None:
+                    raise ValueError("セッションを開いてください")
+                uid = data.get("utterance_id")
+                return dict(
+                    events=[
+                        e
+                        for e in events(self.opened_session)
+                        if e.get("utterance_id") == uid
+                        and e["kind"] in ("utterance", "recognition")
+                    ]
+                )
+            if action == "play_session":
+                if self.opened_session is None:
+                    raise ValueError("セッションを開いてください")
+                import sounddevice as sd
+
+                rate, samples, covered = read_interval(
+                    self.opened_session,
+                    data.get("route"),
+                    float(data["start"]),
+                    float(data["end"]),
+                )
+                sd.play(samples, rate, blocking=False)
+                return dict(covered=covered, rate=rate)
+            if action == "stop_playback":
+                import sounddevice as sd
+
+                sd.stop()
+                return dict(ok=True)
             if action == "status":
                 return self.status(data)
             if action == "start":
@@ -197,7 +296,7 @@ class TranscriptionControls:
             elif action == "clear":
                 self.session.clear()
             elif action == "copy":
-                content = self.session.transcript("txt")
+                content = self.session.transcript("txt", bool(data.get("timestamps")))
                 native = getattr(api._window, "native", None)
                 if content and sys.platform == "win32" and hasattr(native, "Invoke"):
                     from System import Action
@@ -230,7 +329,7 @@ class TranscriptionControls:
             raise RuntimeError("ウィンドウが開いていません")
         if action == "export":
             format = data.get("format")
-            content = self.session.transcript(format)
+            content = self.session.transcript(format, bool(data.get("timestamps")))
             selected = window.create_file_dialog(
                 webview.FileDialog.SAVE,
                 save_filename=f"transcript.{format}",
@@ -260,7 +359,19 @@ class TranscriptionControls:
             with self.lock:
                 if self.closed or self.session.active:
                     raise ValueError("文字起こしが停止している間に変更してください")
-                if action == "choose_wav":
+                if action == "choose_session_root":
+                    self.session_root = path
+                    self._save(
+                        root=self.root,
+                        external=self.external,
+                        model=self.model,
+                        language=self.language,
+                        device=self.device,
+                    )
+                elif action == "open_session":
+                    load_session(path)
+                    self.opened_session = path
+                elif action == "choose_wav":
                     self.wav = path
                 elif action == "choose_root":
                     self._configure(root=path)

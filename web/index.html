@@ -175,6 +175,25 @@
           <span id="asrWavPath">ファイル未選択</span>
         </div>
       </fieldset>
+      <div class="asr-row">
+        <label><input id="asrRecordSession" type="checkbox"> 文字起こしと録音を連動</label>
+        <label><input id="asrDetailed" type="checkbox" checked> 詳細診断</label>
+        <button id="asrSessionRoot" type="button">セッション保存先</button>
+      </div>
+      <p id="asrRecordingPath" role="status"></p>
+      <details id="asrSessionViewer">
+        <summary>保存済みセッション</summary>
+        <button id="asrOpenSession" type="button">セッションを開く</button>
+        <pre id="asrSessionInfo"></pre>
+        <button id="asrPreviousPage" type="button">前の200件</button>
+        <button id="asrNextPage" type="button">次の200件</button>
+        <ol id="asrSavedResults"></ol>
+        <label>音声経路<select id="asrPlaybackRoute"><option value="raw">加工前</option><option value="processed">DSP後</option><option value="asr">ASR入力</option></select></label>
+        <label>前後の秒数<input id="asrContext" type="number" min="0" max="10" value="1" step="0.5"></label>
+        <button id="asrPlay" type="button" disabled>選択区間を再生</button>
+        <button id="asrStopPlayback" type="button">再生停止</button>
+        <pre id="asrSessionDetail" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:18em;overflow:auto"></pre>
+      </details>
       <details id="asrModels" class="asr-models">
         <summary>モデル管理</summary>
         <p id="asrDependency" hidden>認識を実行するには faster-whisper の導入が必要です。</p>
@@ -201,6 +220,7 @@
       <div class="asr-result-heading">
         <h3>認識結果</h3>
         <div class="asr-row">
+          <label><input id="asrTimestamps" type="checkbox"> コピーとTXTに時刻を含める</label>
           <button id="asrCopy" type="button" disabled>コピー</button>
           <button id="asrClear" type="button" disabled>クリア</button>
           <label class="asr-save">保存形式<select id="asrFormat"><option>TXT</option><option>SRT</option><option>JSON</option></select></label>
