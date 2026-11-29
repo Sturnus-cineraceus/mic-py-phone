@@ -1,4 +1,7 @@
-import traceback
+"""Duplex stream, block processing, output routing and bounded diagnostics."""
+
+from collections import deque
+from time import perf_counter_ns
 import logging
 
 import numpy as np
@@ -8,338 +11,206 @@ from .audio_sources import AudioFrame
 from .pipeline import BypassPipeline
 
 
+logger = logging.getLogger(__name__)
+
+
+class CallbackMetrics:
+    flags = ("input_underflow", "input_overflow", "output_underflow", "output_overflow")
+
+    def __init__(self):
+        self.samples = deque(maxlen=4096)
+        self.count = self.max_ns = self.over_deadline = 0
+        self.status = dict.fromkeys(self.flags, 0)
+
+    def record(self, elapsed, deadline, status):
+        self.count += 1
+        self.max_ns = max(self.max_ns, elapsed)
+        self.over_deadline += elapsed > deadline
+        self.samples.append(elapsed)
+        if status:
+            for flag in self.flags:
+                self.status[flag] += bool(getattr(status, flag, False))
+
+    def snapshot(self):
+        samples = self.samples.copy()
+        median, p99 = np.percentile(samples, [50, 99]) / 1e6 if samples else (0.0, 0.0)
+        return dict(
+            callbacks=self.count,
+            median_ms=float(median),
+            p99_ms=float(p99),
+            max_ms=self.max_ns / 1e6,
+            over_deadline=self.over_deadline,
+            **self.status,
+        )
+
+
 class BypassController:
-    """Manages the input->pipeline->output stream and related lifecycle.
-
-    This encapsulates the callback, pipeline creation, scaling, and sink
-    dispatch so `Api` can delegate start/stop responsibilities.
-    """
-
-    def __init__(self, sink_mgr, collect_settings_callable):
+    def __init__(self, sink_mgr, collect_settings):
         self.sink_mgr = sink_mgr
-        self.collect_settings = collect_settings_callable
+        self.collect_settings = collect_settings
         self.stream = None
         self._pipeline = None
         self._current_samplerate = None
-        self.last_input_rms = 0.0
-        self.last_output_rms = 0.0
         self._source_listener = None
-        # debug logging removed for production
-        self._logger = logging.getLogger(__name__)
+        self.muted = False
+        self.error = None
+        self.metrics = CallbackMetrics()
 
     def is_running(self):
         return self.stream is not None
+
+    def check_stream(self):
+        if self.stream is None:
+            return True
+        try:
+            active = self.stream.active
+        except Exception as exc:
+            logger.warning("Could not read duplex stream state: %s", exc)
+            active = False
+        if not active:
+            self.error = (
+                "音声ストリームが停止しました。音声デバイスを確認して再開してください。"
+            )
+        return active
 
     @property
     def samplerate(self):
         return self._current_samplerate
 
     def start(self, selected_input, selected_output):
-        self._logger.debug(
-            "[Bypass] start() called sel_in=%s sel_out=%s",
-            selected_input,
-            selected_output,
-        )
-
-        if not audio_device.is_available():
-            self._logger.error("sounddevice library not available")
-            return {"error": "sounddevice not available"}
-
-        if self.stream is not None:
+        if self.is_running():
             return {"error": "already running"}
+        if not audio_device.is_available():
+            return {"error": "sounddevice not available"}
+        if (
+            selected_input is None
+            or selected_output is None
+            or min(selected_input, selected_output) < 0
+        ):
+            return {"error": "音声の入力・出力デバイスを選択してください"}
 
-        if selected_input is None or selected_output is None:
-            return {"error": "input or output device not selected"}
-
+        self.error = None
         try:
-            in_dev = audio_device.query_device(selected_input)
-            out_dev = audio_device.query_device(selected_output)
-
-            samplerate = int(
-                in_dev.get("default_samplerate")
-                or out_dev.get("default_samplerate")
-                or 44100
-            )
-            in_channels = int(in_dev.get("max_input_channels") or 1)
-            out_channels = int(out_dev.get("max_output_channels") or 1)
-            channels = max(in_channels, out_channels)
-
-            settings_snapshot = self.collect_settings()
-            self._pipeline = BypassPipeline(
-                samplerate=samplerate, channels=channels, settings=settings_snapshot
-            )
-            try:
-                self._pipeline.start()
-            except Exception:
-                self._logger.exception("Failed to start pipeline")
-
-            # remember samplerate for sinks (VAD/transcribe)
-            self._current_samplerate = samplerate
-
-            # Ensure selected input/output are compatible (same host API). If not,
-            # attempt to pick a compatible pair from available hostapis.
-            try:
-                devs = audio_device.query_devices()
-                hostapis = audio_device.query_hostapis()
-                compatible = False
-                for h in hostapis or []:
-                    h_devs = h.get("devices") or []
-                    if (
-                        isinstance(h_devs, (list, tuple))
-                        and selected_input in h_devs
-                        and selected_output in h_devs
-                    ):
-                        compatible = True
-                        break
-                if not compatible:
-                    # find a hostapi that has at least one input and one output device
-                    picked_in = None
-                    picked_out = None
-                    for h in hostapis or []:
-                        for idx in h.get("devices") or []:
-                            try:
-                                d = devs[int(idx)]
-                            except Exception:
-                                continue
-                            if picked_in is None and d.get("max_input_channels", 0) > 0:
-                                picked_in = int(idx)
-                            if (
-                                picked_out is None
-                                and d.get("max_output_channels", 0) > 0
-                            ):
-                                picked_out = int(idx)
-                            if picked_in is not None and picked_out is not None:
-                                break
-                        if picked_in is not None and picked_out is not None:
-                            break
-                    if picked_in is not None and picked_out is not None:
-                        # override selection with compatible pair
-                        try:
-                            selected_input = picked_in
-                            selected_output = picked_out
-                        except Exception:
-                            pass
-                    else:
-                        # leave selections as-is; let create_stream raise a clear error
-                        pass
-            except Exception:
-                pass
-
-            def _scale_buffer(buf, target_dtype):
-                if np.issubdtype(buf.dtype, np.integer) or np.issubdtype(
-                    target_dtype, np.integer
-                ):
-                    tgt_info = (
-                        np.iinfo(target_dtype)
-                        if np.issubdtype(target_dtype, np.integer)
-                        else np.iinfo(buf.dtype)
-                    )
-                    denom = float(max(abs(tgt_info.min), abs(tgt_info.max)))
-                    f = buf.astype(np.float32) / denom
-                    f = np.clip(f, -1.0, 1.0 - (1.0 / denom))
-                    return np.rint(f * denom).astype(target_dtype)
-                else:
-                    f = buf.astype(np.float32)
-                    f = np.clip(f, -1.0, 1.0)
-                    return f.astype(target_dtype)
-
-            position = 0
-            active_listener = None
-            listener_start = 0
-
-            def callback(indata, outdata, frames, time, status):
-                nonlocal position, active_listener, listener_start
-                if status:
-                    self._logger.warning("Stream callback status: %s", status)
-                try:
-                    # normalize input
-                    if np.issubdtype(indata.dtype, np.integer):
-                        info = np.iinfo(indata.dtype)
-                        denom = float(max(abs(info.min), abs(info.max)))
-                        fdata = indata.astype(np.float32) / denom
-                    else:
-                        fdata = indata.astype(np.float32)
-
-                    fdata = np.asarray(fdata)
-                    if fdata.ndim == 1:
-                        fdata = fdata.reshape(-1, 1)
-
-                    # update input level
-                    try:
-                        self.last_input_rms = float(
-                            np.sqrt(np.mean(np.square(fdata.astype(np.float64))))
-                        )
-                    except Exception:
-                        pass
-
-                    # process via pipeline
-                    try:
-                        if self._pipeline is not None:
-                            out_frames = self._pipeline.process_frame(fdata)
-                        else:
-                            out_frames = fdata
-                    except Exception:
-                        out_frames = fdata
-
-                    # update output level from pipeline if available
-                    try:
-                        if self._pipeline is not None:
-                            lv = self._pipeline.get_levels()
-                            self.last_input_rms = float(
-                                lv.get("input_rms", self.last_input_rms)
-                            )
-                            self.last_output_rms = float(
-                                lv.get("output_rms", self.last_output_rms)
-                            )
-                    except Exception:
-                        try:
-                            self.last_output_rms = float(
-                                np.sqrt(
-                                    np.mean(np.square(out_frames.astype(np.float64)))
-                                )
-                            )
-                        except Exception:
-                            pass
-
-                    # levels updated; no debug logging
-
-                    # dispatch to sinks (non-blocking)
-                    try:
-                        if out_frames.size > 0:
-                            self.sink_mgr.dispatch(out_frames)
-                    except Exception:
-                        self._logger.exception("Error dispatching to sinks")
-
-                    # write to outdata with simple scaling
-                    try:
-                        if out_frames.shape[1] == 1 and outdata.shape[1] > 1:
-                            out_ch_dtype = outdata.dtype
-                            outdata[:, 0] = _scale_buffer(
-                                out_frames[:, 0], out_ch_dtype
-                            )
-                            if outdata.shape[1] > 1:
-                                outdata[:, 1:] = 0
-                        else:
-                            nch = min(out_frames.shape[1], outdata.shape[1])
-                            for ch in range(nch):
-                                out_ch_dtype = outdata.dtype
-                                outdata[:, ch] = _scale_buffer(
-                                    out_frames[:, ch], out_ch_dtype
-                                )
-                            if outdata.shape[1] > nch:
-                                outdata[:, nch:] = 0
-                    except Exception:
-                        outdata.fill(0)
-                    listener = self._source_listener
-                    if listener is not active_listener:
-                        active_listener, listener_start = listener, position
-                    if listener is not None:
-                        try:
-                            listener[0](
-                                AudioFrame(
-                                    out_frames, samplerate, position - listener_start
-                                )
-                            )
-                        except Exception:
-                            self._logger.exception("ASR frame submission failed")
-                    position += frames
-                except Exception:
-                    outdata.fill(0)
-
-            self.stream = audio_device.create_stream(
-                device=(selected_input, selected_output),
-                samplerate=samplerate,
-                channels=channels,
-                callback=callback,
-            )
-            self.stream.start()
+            with audio_device.input_thread():
+                self._open(selected_input, selected_output)
             return {"running": True}
-        except Exception as e:
+        except Exception as exc:
             if self.stream is not None:
-                try:
-                    self.stream.close()
-                except Exception:
-                    self._logger.exception("Failed to close stream after start failure")
-            self.stream = None
-            self._current_samplerate = None
-            if self._pipeline is not None:
+                self.stop()
+            elif self._pipeline is not None:
                 self._pipeline.stop()
                 self._pipeline = None
-            self._logger.exception("Bypass start() exception: %s", str(e))
-            return {"error": str(e), "trace": traceback.format_exc()}
+                self._current_samplerate = None
+            self.error = str(exc)
+            logger.exception("Could not start duplex stream")
+            return {"error": self.error}
+
+    def _open(self, selected_input, selected_output):
+        input_device = audio_device.query_device(selected_input)
+        output_device = audio_device.query_device(selected_output)
+        if input_device.get("hostapi") != output_device.get("hostapi"):
+            raise ValueError("入力と出力に同じホスト API のデバイスを選んでください")
+        samplerate = int(input_device["default_samplerate"])
+        input_channels = int(input_device["max_input_channels"])
+        output_channels = int(output_device["max_output_channels"])
+        if min(input_channels, output_channels) < 1:
+            raise ValueError("入力または出力に対応していないデバイスです")
+        pipeline = BypassPipeline(samplerate, input_channels, self.collect_settings())
+        pipeline.start()
+        self._pipeline = pipeline
+        self._current_samplerate = samplerate
+        metrics = self.metrics = CallbackMetrics()
+        position = listener_start = 0
+        active_listener = None
+
+        def callback(indata, outdata, frames, time_info, status):
+            nonlocal position, active_listener, listener_start
+            start = perf_counter_ns()
+            try:
+                processed = pipeline.process_frame(indata)
+                if self.muted:
+                    outdata.fill(0)
+                elif input_channels == 1:
+                    outdata[:] = processed
+                else:
+                    common = min(input_channels, output_channels)
+                    outdata[:, :common] = processed[:, :common]
+                    outdata[:, common:] = 0
+                self.sink_mgr.dispatch(processed)
+                listener = self._source_listener
+                if listener is not active_listener:
+                    active_listener, listener_start = listener, position
+                if listener is not None:
+                    listener(
+                        AudioFrame(processed, samplerate, position - listener_start)
+                    )
+            except Exception as exc:
+                outdata.fill(0)
+                self.error = f"音声処理エラー: {exc}"
+            finally:
+                position += frames
+                metrics.record(
+                    perf_counter_ns() - start, frames * 1e9 / samplerate, status
+                )
+
+        self.stream = audio_device.create_stream(
+            device=(selected_input, selected_output),
+            samplerate=samplerate,
+            channels=(input_channels, output_channels),
+            callback=callback,
+        )
+        self.stream.start()
 
     def stop(self):
         if self.stream is None:
             return {"error": "not running"}
+        errors = []
+        stream, self.stream = self.stream, None
         try:
-            try:
-                self.stream.stop()
-            except Exception:
-                pass
-            try:
-                self.stream.close()
-            except Exception:
-                pass
-            self.stream = None
-
-            # stop pipeline if present
-            try:
-                if self._pipeline is not None:
+            with audio_device.input_thread():
+                for operation in (stream.stop, stream.close):
                     try:
-                        self._pipeline.stop()
-                    except Exception:
-                        pass
+                        operation()
+                    except Exception as exc:
+                        errors.append(str(exc))
+                        logger.exception("Could not release duplex stream")
+        except OSError as exc:
+            errors.append(str(exc))
+            try:
+                stream.close()
             except Exception:
-                pass
-            finally:
+                logger.exception("Could not close duplex stream")
+        finally:
+            self.detach_source()
+            if self._pipeline is not None:
+                self._pipeline.stop()
                 self._pipeline = None
-
-            # clear measured levels when bypass stops
-            try:
-                self.last_input_rms = 0.0
-            except Exception:
-                pass
-            try:
-                self.last_output_rms = 0.0
-            except Exception:
-                pass
-            try:
-                self._current_samplerate = None
-            except Exception:
-                pass
-
-            return {"running": False}
-        except Exception as e:
-            return {"error": str(e), "trace": traceback.format_exc()}
+            self._current_samplerate = None
+        if errors:
+            self.error = self.error or " / ".join(errors)
+            return {"running": False, "error": self.error}
+        return {"running": False}
 
     def attach_source(self, callback):
         if not self.is_running():
             raise RuntimeError("バイパスが停止しています")
-        self._source_listener = (callback, None)
+        self._source_listener = callback
 
     def detach_source(self):
         self._source_listener = None
 
     def get_levels(self):
-        try:
-            if self._pipeline is not None:
-                return self._pipeline.get_levels()
-        except Exception:
-            pass
-        return {
-            "input_rms": float(self.last_input_rms or 0.0),
-            "output_rms": float(self.last_output_rms or 0.0),
-        }
+        pipeline = self._pipeline
+        levels = (
+            pipeline.get_levels() if pipeline else {"input_rms": 0.0, "output_rms": 0.0}
+        )
+        if self.muted:
+            levels["output_rms"] = 0.0
+        return levels
 
-    def apply_settings(self, settings_snapshot: dict):
-        """Apply settings snapshot to the active pipeline if present."""
-        try:
-            if self._pipeline is not None:
-                try:
-                    self._pipeline.apply_settings(settings_snapshot or {})
-                    return {"ok": True}
-                except Exception as e:
-                    return {"error": str(e)}
+    def apply_settings(self, settings_snapshot):
+        pipeline = self._pipeline
+        if pipeline is None:
             return {"error": "no pipeline"}
-        except Exception as e:
-            return {"error": str(e)}
+        pipeline.apply_settings(settings_snapshot)
+        return {"ok": True}

@@ -45,6 +45,16 @@ def query_devices():
     return sd.query_devices()
 
 
+def refresh_devices():
+    """Rebuild the PortAudio snapshot after all application streams have closed."""
+    if sd is None:
+        raise RuntimeError("sounddevice not available")
+    with input_thread():
+        if sd._initialized:
+            sd._terminate()
+        sd._initialize()
+
+
 def query_device(index):
     if sd is None:
         raise RuntimeError("sounddevice not available")
@@ -84,7 +94,11 @@ def create_stream(device, samplerate, channels, callback):
     if sd is None:
         raise RuntimeError("sounddevice not available")
     return sd.Stream(
-        device=device, samplerate=samplerate, channels=channels, callback=callback
+        device=device,
+        samplerate=samplerate,
+        channels=channels,
+        dtype="float32",
+        callback=callback,
     )
 
 

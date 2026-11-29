@@ -2,12 +2,56 @@ from typing import Any, Dict, Optional
 import copy
 import threading
 import numpy as np
-from .processors import GateProcessor, HighpassProcessor, CompressorProcessor, DeHissProcessor
+from .processors import (
+    GateProcessor,
+    HighpassProcessor,
+    CompressorProcessor,
+    DeHissProcessor,
+    PeakLimiter,
+)
 
 
 class BypassPipeline:
     """Audio chain; settings are adopted by the audio thread at block boundaries."""
-    def __init__(self, samplerate: Optional[int] = None, channels: Optional[int] = None, settings: Optional[Dict] = None):
+
+    stages = (
+        ("_hpf", "hpf", HighpassProcessor, {"cutoff": ("cutoff_hz", 80.0)}),
+        (
+            "_gate",
+            "gate",
+            GateProcessor,
+            {
+                "threshold": ("threshold_db", -40.0),
+                "attack_ms": ("attack_ms", 10.0),
+                "release_ms": ("release_ms", 100.0),
+            },
+        ),
+        (
+            "_comp",
+            "compressor",
+            CompressorProcessor,
+            {
+                "threshold": ("threshold_db", -24.0),
+                "ratio": ("ratio", 4.0),
+                "attack_ms": ("attack_ms", 10.0),
+                "release_ms": ("release_ms", 120.0),
+                "makeup_db": ("makeup_db", 0.0),
+            },
+        ),
+        (
+            "_dehiss",
+            "dehiss",
+            DeHissProcessor,
+            {"strength": ("strength", 0.5), "lpf_hz": ("lpf_hz", 9000.0)},
+        ),
+    )
+
+    def __init__(
+        self,
+        samplerate: Optional[int] = None,
+        channels: Optional[int] = None,
+        settings: Optional[Dict] = None,
+    ):
         self.samplerate = int(samplerate or 44100)
         self.channels = int(channels or 1)
         self.settings = copy.deepcopy(settings or {})
@@ -16,30 +60,37 @@ class BypassPipeline:
         self._running = False
         self._last_input_level = self._last_output_level = 0.0
         self._input_peak = self._output_peak = 0.0
+        self._pre_limiter_peak = 0.0
         self._clip_count = 0
-        self._hpf = self._gate = self._comp = self._dehiss = None
+        self._limiter = PeakLimiter(self.samplerate, self.channels)
+        for attribute, _, _, _ in self.stages:
+            setattr(self, attribute, None)
         self._configure(self.settings)
 
     def _configure(self, settings):
-        self.gain = 10.0 ** (float(settings.get('gain_db', 0.0)) / 20.0)
-        specs = [
-            ('_hpf', 'hpf', HighpassProcessor, {'cutoff': ('cutoff_hz', 80.0)}),
-            ('_gate', 'gate', GateProcessor, {'threshold': ('threshold_db', -40.0), 'attack_ms': ('attack_ms', 10.0), 'release_ms': ('release_ms', 100.0)}),
-            ('_comp', 'compressor', CompressorProcessor, {'threshold': ('threshold_db', -24.0), 'ratio': ('ratio', 4.0), 'attack_ms': ('attack_ms', 10.0), 'release_ms': ('release_ms', 120.0), 'makeup_db': ('makeup_db', 0.0)}),
-            ('_dehiss', 'dehiss', DeHissProcessor, {'strength': ('strength', 0.5), 'lpf_hz': ('lpf_hz', 9000.0)}),
-        ]
-        for attr, key, cls, mapping in specs:
+        self.gain = 10.0 ** (float(settings.get("gain_db", 0.0)) / 20.0)
+        for attr, key, cls, mapping in self.stages:
             cfg = settings.get(key) or {}
-            if not cfg.get('enabled', False):
+            if not cfg.get("enabled", False):
                 setattr(self, attr, None)
                 continue
-            params = {name: float(cfg.get(source, default)) for name, (source, default) in mapping.items()}
+            params = {
+                name: float(cfg.get(source, default))
+                for name, (source, default) in mapping.items()
+            }
             processor = getattr(self, attr)
             if processor is None:
-                processor = cls(samplerate=self.samplerate, channels=self.channels, **params)
+                processor = cls(
+                    samplerate=self.samplerate, channels=self.channels, **params
+                )
                 setattr(self, attr, processor)
             else:
                 processor.set_params(**params)
+        self._active_stages = tuple(
+            processor
+            for attribute, _, _, _ in self.stages
+            if (processor := getattr(self, attribute)) is not None
+        )
 
     def start(self):
         self._running = True
@@ -57,7 +108,9 @@ class BypassPipeline:
 
     def snapshot(self):
         with self._settings_lock:
-            return copy.deepcopy(self._pending if self._pending is not None else self.settings)
+            return copy.deepcopy(
+                self._pending if self._pending is not None else self.settings
+            )
 
     def process_frame(self, frames):
         if frames is None:
@@ -78,15 +131,25 @@ class BypassPipeline:
             return f
         self._last_input_level = float(np.sqrt(np.mean(np.square(f, dtype=np.float64))))
         self._input_peak = float(np.max(np.abs(f)))
-        for processor in (self._hpf, self._gate, self._comp, self._dehiss):
-            if processor is not None:
-                f = processor.process(f)
+        for processor in self._active_stages:
+            f = processor.process(f)
         f = f * self.gain
-        self._last_output_level = float(np.sqrt(np.mean(np.square(f, dtype=np.float64))))
+        magnitude = np.abs(f)
+        self._pre_limiter_peak = float(np.max(magnitude))
+        self._clip_count += int(np.count_nonzero(magnitude > 1.0))
+        f = self._limiter.process(f)
+        self._last_output_level = float(
+            np.sqrt(np.mean(np.square(f, dtype=np.float64)))
+        )
         self._output_peak = float(np.max(np.abs(f)))
-        self._clip_count += int(np.count_nonzero(np.abs(f) > 1.0))
         return f
 
     def get_levels(self):
-        return {'input_rms': self._last_input_level, 'output_rms': self._last_output_level,
-                'input_peak': self._input_peak, 'output_peak': self._output_peak, 'output_clip_samples': self._clip_count}
+        return {
+            "input_rms": self._last_input_level,
+            "output_rms": self._last_output_level,
+            "input_peak": self._input_peak,
+            "output_peak": self._output_peak,
+            "pre_limiter_peak": self._pre_limiter_peak,
+            "output_clip_samples": self._clip_count,
+        }
