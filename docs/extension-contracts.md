@@ -53,3 +53,24 @@ pipeline = CustomPipeline(48000, 1, {"scale": {"enabled": True, "factor": 0.5}})
 戻り値の各要素を `(start, end, text)` または `(start, end, text, language)` にそろえる。
 テストでは `MockTranscriptionEngine` と同様に、モデルなしで生成できるエンジンを注入する。
 管理対象モデルを追加する場合は、モデルの配布元、リビジョン、必要ファイルのサイズとハッシュをカタログに登録する。
+
+
+## 診断経路の契約
+
+`AudioFrame`には任意の`raw`、`status`、`processing_ms`、`dsp_settings`、`adc_time`を追加した。
+既存の3引数での生成は維持する。
+バイパスの`raw`は音声コールバック中だけ有効な借用バッファーである。
+保持する受け手はコールバックから戻る前にコピーする。
+DSP設定も変更せずに参照し、必要な履歴だけを保存キューへ送る。
+
+`TranscriptionWorker`と`TranscriptionSession`は任意の診断保存先を受け取る。
+診断用のファイルI/Oは`DiagnosticSession`の専用ワーカーだけが行う。
+`emit`と`audio`の失敗は記録の欠落として扱い、認識結果の棄却には使わない。
+
+エンジンのタプル形式の戻り値は維持する。
+FasterWhisperEngineは任意の`last_info`と`last_segments`に、その呼び出しで取得した言語情報と信頼度を保持する。
+その情報を提供しない独自エンジンでは、診断フィールドを`null`とする。
+`TranscriptSegment`には任意の`utterance_id`と`diagnostics`を追加した。
+JSONの利用者は追加フィールドを許容し、区間IDを診断ジャーナルとの参照に使う。
+
+セッション形式と再実行時の制約は [文字起こし診断と品質評価](transcription-diagnostics.md) を参照。

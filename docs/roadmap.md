@@ -167,3 +167,14 @@ Processor、AudioSource、Sink、ASR エンジンのライフサイクル、パ�
 コンポーネントの追加手順は [拡張契約](extension-contracts.md) を参照。
 配布の起動、DSP の計測と残る実機条件は [Windows での検証記録](local-validation.md) にまとめた。
 日本語モデルの追加比較、品質と速度の測定結果は [文字起こし設計](transcription-design.md#10-日本語モデルの追加比較) を参照。
+
+
+## 文字起こし診断の追加（2026-11-30）
+
+録音連動、加工前とDSP後と連続ASR入力の保存、実推論区間の保存、サンプル位置による照合を追加した。
+VADとWhisperの診断値、空の認識結果、保存と入力の欠落を記録する。
+モデル、VAD、閾値、認識パラメータは維持した。
+
+保存済みセッションの閲覧と再生、3段階の再実行、独立した正解JSONによる品質評価を利用できる。
+実際のWebView2とPython API、Whisper small CPU、WASAPI入力で検証した。
+検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](transcription-diagnostics.md) を参照。
