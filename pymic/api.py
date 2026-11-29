@@ -3,6 +3,7 @@ import importlib
 import traceback
 import logging
 import threading
+from contextlib import ExitStack
 
 # numpy usage moved to pipeline/recorder/bypass_controller; avoid importing here
 
@@ -658,25 +659,14 @@ class Api:
         )
 
     def _close(self):
-        try:
-            self._transcription.close()
-        finally:
-            try:
-                if self.is_running()["running"]:
-                    self.stop_bypass()
-            finally:
-                with self._record_lock:
-                    try:
-                        if (
-                            self._recorder.is_recording()
-                            or self._record_stream is not None
-                        ):
-                            self.stop_record()
-                    finally:
-                        try:
-                            self._recorder.close()
-                        finally:
-                            self._sink_mgr.close()
+        with ExitStack() as cleanup:
+            cleanup.callback(self._sink_mgr.close)
+            cleanup.callback(self._recorder.close)
+            cleanup.callback(self._transcription.close)
+            cleanup.callback(self.stop_record)
+            cleanup.callback(self.stop_bypass)
+            # Stop capture before waiting for model downloads, inference or conversion.
+            self._transcription.begin_close()
 
     def preset(self, action, data=None):
         data = data or {}

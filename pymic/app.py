@@ -55,10 +55,11 @@ def main():
     try:
         webview.start(desktop.start)
     finally:
+        desktop.stopping.set()
         try:
-            desktop.close()
-        finally:
             api._close()
+        finally:
+            desktop.close()
 
 
 if __name__ == "__main__":

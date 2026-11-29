@@ -269,8 +269,16 @@ class TranscriptionControls:
                     self._configure(external=path, model="external")
         return {"selected": bool(selected)}
 
-    def close(self):
+    def begin_close(self):
         with self.lock:
             self.closed = True
-            self.session.close()
-            self.manager.close()
+            self.session.stop(cancel=True)
+            self.manager.cancel()
+
+    def close(self):
+        self.begin_close()
+        with self.lock:
+            try:
+                self.session.close()
+            finally:
+                self.manager.close()

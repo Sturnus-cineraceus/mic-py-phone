@@ -19,7 +19,6 @@ ASR_PACKAGES = (
     "onnxruntime",
     "tokenizers",
     "huggingface-hub",
-    "hf-xet",
     "filelock",
     "fsspec",
     "httpx",
@@ -105,7 +104,22 @@ def audit_names(names, asr):
         if set(path.parts)
         & {"models", ".git", ".pymic_data", ".venv", "tests", "logs", "recordings"}
         or path.name == "model.bin"
-        or path.suffix in {".wav", ".onnx", ".safetensors", ".gguf", ".ckpt", ".part"}
+        or path.suffix
+        in {
+            ".wav",
+            ".mp3",
+            ".flac",
+            ".ogg",
+            ".m4a",
+            ".opus",
+            ".onnx",
+            ".safetensors",
+            ".gguf",
+            ".ckpt",
+            ".pt",
+            ".pth",
+            ".part",
+        }
     ]
     required = {"ffmpeg.exe", "index.html", "ffmpeg-license.txt", "third-party.txt"}
     missing = required - {path.name for path in paths}
@@ -152,6 +166,10 @@ def build(mode, binary, notices, asr):
         str(ROOT / "build_tools" / "pyinstaller_hooks"),
         "--exclude-module",
         "pytest",
+        "--exclude-module",
+        "matplotlib",
+        "--exclude-module",
+        "hf_xet",
     ]
     if asr:
         command += ["--collect-binaries", "ctranslate2"]

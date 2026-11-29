@@ -18,6 +18,7 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "models/small/model.bin",
         "faster_whisper/assets/silero.onnx",
         "inputs/user.wav",
+        "inputs/user.mp3",
     ):
         with pytest.raises(RuntimeError, match=forbidden):
             audit_names([*files, forbidden], asr=False)

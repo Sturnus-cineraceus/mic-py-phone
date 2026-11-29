@@ -1,7 +1,7 @@
 // loadAudioDevices and scheduleLoadAudioDevices
 (function(){
   async function loadAudioDevices(refresh = false){
-    window.showToast && window.showToast('デバイス取得中...');
+    if (refresh === true) window.showToast?.('デバイスを再取得しています。');
     try{
       const api = window.pywebview.api;
       const resp = await (refresh === true ? api.refresh_audio_devices() : api.get_audio_devices());
@@ -60,7 +60,7 @@
         if(curOut !== undefined && curOut !== null && curOut !== ''){ try{ await window.pywebview.api.set_output_device(curOut); }catch(e){} }
       }catch(e){}
 
-      window.showToast && window.showToast('デバイス読み込み完了', 'success');
+      if (refresh === true) window.showToast?.('デバイスを再取得しました。', 'success');
     }catch(e){ window.showToast && window.showToast('取得失敗: ' + e, 'error'); }
   }
 

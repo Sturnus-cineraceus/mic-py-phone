@@ -147,6 +147,7 @@ button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radi
   margin: 0 0 12px;
 }
 .asr-config label { display: grid; gap: 4px; min-width: 0; }
+.asr-config select { box-sizing: border-box; min-width: 0; width: 100%; }
 .asr-full { grid-column: 1 / -1; }
 .asr-row span { min-width: 0; overflow-wrap: anywhere; }
 .asr-models { border-bottom: 1px solid #d2dce5; padding: 8px 0 12px; }
@@ -197,8 +198,8 @@ button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radi
 .hotkey-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: .75rem;
-  margin: 0 0 1rem;
+  gap: .5rem .75rem;
+  margin: 0 0 .75rem;
 }
 
 .hotkey-fields label, .hotkey-fields small {

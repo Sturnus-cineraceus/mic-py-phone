@@ -1,8 +1,9 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import numpy as np
 import pytest
 
+from pymic.api import Api
 from pymic.bypass_controller import BypassController, CallbackMetrics
 from pymic.desktop import DesktopControls
 from pymic.hotkeys import ACTIONS, WindowsHotkeys, parse_shortcut
@@ -107,3 +108,16 @@ def test_callback_history_is_bounded():
     assert len(metrics.samples) == 4096
     assert metrics.snapshot()["over_deadline"] == 1
     assert metrics.snapshot()["max_ms"] == 0.0009
+
+
+def test_exit_stops_audio_before_waiting_for_workers():
+    api = Mock()
+    Api._close(api)
+    assert api.mock_calls == [
+        call._transcription.begin_close(),
+        call.stop_bypass(),
+        call.stop_record(),
+        call._transcription.close(),
+        call._recorder.close(),
+        call._sink_mgr.close(),
+    ]
