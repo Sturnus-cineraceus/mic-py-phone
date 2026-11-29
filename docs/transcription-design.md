@@ -100,3 +100,10 @@ pymic/
 - ダウンロード済みモデルをネットワークなしで使用できることを確認する。
 
 本書は設計要件であり、実装済みを意味しない。モデル選定と初期パラメータは実測に基づき確定する。
+## 9. 実装途中の検討記録（2026-11-29）
+
+現段階ではエンジン・モデルの採用は確定していない。実装には faster-whisper の CPU int8 アダプターを試作した。読み込みは明示的な呼び出しまで遅延し、ローカルパスと `local_files_only` を指定する。UI、モデル取得、音声経路にはまだ接続されていない。
+
+候補として [faster-whisper](https://github.com/SYSTRAN/faster-whisper) と [whisper.cpp](https://github.com/ggml-org/whisper.cpp) を比較する。前者は Python から CTranslate2 を利用でき、CPU int8 が選択肢となる。後者は C/C++ 実装と量子化モデルを備えるが、Python 統合・Windows 配布の検証が必要。多言語 [Whisper small の CTranslate2 変換版](https://huggingface.co/Systran/faster-whisper-small) は MIT 表記であり日本語を対象とする候補だが、large-v3、large-v3-turbo、日本語特化モデルとの精度・速度・メモリ・容量の比較は未実施。日本語特化モデルの変換互換性や各モデルの利用条件も確認が必要。PyInstaller 上の動作は未確認であり、評価なしに最適モデルとは断定しない。
+
+試作の VAD は 30 ms、前方 300 ms、無音 510 ms、最大 15 秒。リサンプリングは 1 秒単位の polyphase 処理で、境界に過渡が生じ得る。キュー欠落時の時刻の扱い、ストリーム停止・再開との連携、推論中の停止、UI 通知と実音声評価が残る。モデル検証は明示的に与えた SHA-256 マニフェストを使用するのみで、信頼できる配布元からの取得・検証・原子的配置は未実装。
