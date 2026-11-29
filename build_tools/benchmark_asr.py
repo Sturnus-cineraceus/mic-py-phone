@@ -11,7 +11,6 @@ from time import perf_counter
 import unicodedata
 
 import numpy as np
-import psutil
 
 from pymic.audio_sources import AudioFileSource
 from pymic.transcription import FasterWhisperEngine, TranscriptionWorker
@@ -99,6 +98,8 @@ def gpu_metrics():
 
 
 def main():
+    import psutil
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", required=True, type=Path)
     parser.add_argument("--reference", required=True, type=Path)

@@ -226,9 +226,20 @@ def evaluate(path, reference=None):
                 )
             previous = interval["end"]
         target = normalize("".join(row["text"] for row in truth))
+        scored = (
+            segments
+            if reference.get("complete")
+            else [
+                s
+                for s in segments
+                if any(
+                    min(s["end"], r["end"]) > max(s["start"], r["start"]) for r in truth
+                )
+            ]
+        )
         if target:
             result["cer"] = edits(
-                target, normalize("".join(s["text"] for s in segments))
+                target, normalize("".join(s["text"] for s in scored))
             ) / len(target)
 
         def overlaps(a, b):

@@ -265,3 +265,21 @@ def test_recording_queue_saturation_never_waits_for_slow_disk(tmp_path, monkeypa
     assert elapsed < 0.2
     assert diag.dropped > 0
     assert load_session(diag.path)["state"] == "recording_error"
+
+
+def test_frozen_runtime_versions_use_build_manifest(tmp_path, monkeypatch):
+    import sys
+    from importlib.metadata import PackageNotFoundError
+    from pymic.diagnostics import package_version
+
+    def unavailable(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr("pymic.diagnostics.package_metadata.version", unavailable)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    (tmp_path / "build-info.json").write_text(
+        json.dumps({"versions": {"scipy": "1.17.1"}}), encoding="utf-8"
+    )
+    assert package_version("scipy") == "1.17.1"
+    assert package_version("missing") is None

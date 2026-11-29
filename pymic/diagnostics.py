@@ -25,14 +25,23 @@ def now():
     return datetime.now().astimezone().isoformat()
 
 
+def package_version(name):
+    try:
+        return package_metadata.version(name)
+    except package_metadata.PackageNotFoundError:
+        if getattr(sys, "frozen", False):
+            try:
+                info = json.loads(
+                    (Path(sys._MEIPASS) / "build-info.json").read_text(encoding="utf-8")
+                )
+                return info.get("versions", {}).get(name)
+            except (OSError, ValueError):
+                pass
+        return None
+
+
 def _engine_versions():
-    versions = {}
-    for name in ("faster-whisper", "ctranslate2"):
-        try:
-            versions[name] = package_metadata.version(name)
-        except package_metadata.PackageNotFoundError:
-            versions[name] = None
-    return versions
+    return {name: package_version(name) for name in ("faster-whisper", "ctranslate2")}
 
 
 def audio_stats(samples):
@@ -124,7 +133,7 @@ class DiagnosticSession:
             logical_cpus=os.cpu_count(),
             engine_runtime=_engine_versions(),
             runtime={
-                name: package_metadata.version(name)
+                name: package_version(name)
                 for name in ("numpy", "scipy", "webrtcvad-wheels", "pywebview")
             },
             metadata=metadata,

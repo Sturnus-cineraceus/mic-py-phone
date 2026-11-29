@@ -22,3 +22,19 @@ def test_packaging_audits_both_model_types_and_required_runtime():
     ):
         with pytest.raises(RuntimeError, match=forbidden):
             audit_names([*files, forbidden], asr=False)
+
+
+def test_build_versions_allow_optional_packages_without_metadata(monkeypatch):
+    from build_dist import installed_versions
+    from importlib.metadata import PackageNotFoundError
+
+    def missing(name):
+        if name == "optional":
+            raise PackageNotFoundError(name)
+        return "1.0"
+
+    monkeypatch.setattr("build_dist.metadata.version", missing)
+    assert installed_versions(["present", "optional"]) == {
+        "present": "1.0",
+        "optional": None,
+    }

@@ -7,7 +7,7 @@ import sys
 import threading
 
 from . import audio_device
-from .diagnostics import events, load_session, read_interval
+from .diagnostics import events, load_session, read_interval, package_version
 from .audio_sources import AudioFileSource, MicrophoneSource
 from .model_manager import (
     CATALOG,
@@ -152,7 +152,6 @@ class TranscriptionControls:
         recording = None
         if data.get("record_session"):
             from .model_manager import CATALOG
-            from importlib.metadata import version
 
             recording = dict(
                 root=self.session_root,
@@ -171,7 +170,7 @@ class TranscriptionControls:
                     device=self.device,
                     compute_type="int8" if self.device == "cpu" else "float16",
                     cpu_threads=4,
-                    faster_whisper=version("faster-whisper"),
+                    faster_whisper=package_version("faster-whisper"),
                     input_device=api.selected_input,
                     output_device=api.selected_output,
                     source=self.source_kind,

@@ -143,6 +143,16 @@ def audit_names(names, asr):
         )
 
 
+def installed_versions(packages):
+    versions = {}
+    for package in packages:
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            versions[package] = None
+    return versions
+
+
 def build(mode, binary, notices, asr):
     from PyInstaller.archive.readers import CArchiveReader
 
@@ -154,9 +164,12 @@ def build(mode, binary, notices, asr):
     info.write_text(
         json.dumps(
             dict(
+                versions=installed_versions(
+                    (*APP_PACKAGES, *(ASR_PACKAGES if asr else ()))
+                ),
                 git_commit=subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-                ).strip()
+                ).strip(),
             )
         ),
         encoding="utf-8",
