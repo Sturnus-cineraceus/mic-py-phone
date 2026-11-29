@@ -1,0 +1,131 @@
+"""Device-independent, block-oriented audio sources.
+
+Frames are owned float32 arrays in (frames, channels) order. Positions are
+sample-frame offsets from the beginning of each run. Callbacks run on the
+source worker; consumers must not retain mutable buffers shared with others.
+"""
+from dataclasses import dataclass
+import threading
+import time
+import wave
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class AudioFrame:
+    samples: np.ndarray
+    samplerate: int
+    position: int
+
+
+class AudioSource:
+    """Restartable worker. Completion callback receives (reason, error)."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self, on_frame, on_finished, *, realtime=False):
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError('source already running')
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, args=(on_frame, on_finished, realtime), daemon=True)
+            self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        with self._lock:
+            thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
+
+    def _run(self, on_frame, on_finished, realtime):
+        reason, error = 'eof', None
+        started = time.monotonic()
+        try:
+            for frame in self.frames():
+                if self._stop.is_set():
+                    break
+                if realtime:
+                    delay = started + frame.position / frame.samplerate - time.monotonic()
+                    if delay > 0 and self._stop.wait(delay):
+                        break
+                on_frame(frame)
+            if self._stop.is_set():
+                reason = 'stopped'
+        except Exception as exc:
+            reason, error = 'error', exc
+        on_finished(reason, error)
+
+    def frames(self):
+        raise NotImplementedError
+
+
+class AudioFileSource(AudioSource):
+    """Read uncompressed PCM WAV incrementally (8, 16, 24 or 32 bit)."""
+    def __init__(self, path, blocksize=1024):
+        super().__init__()
+        if blocksize <= 0:
+            raise ValueError('blocksize must be positive')
+        self.path, self.blocksize = path, blocksize
+
+    def frames(self):
+        with wave.open(str(self.path), 'rb') as wav:
+            channels, rate, width = wav.getnchannels(), wav.getframerate(), wav.getsampwidth()
+            if wav.getcomptype() != 'NONE' or width not in (1, 2, 3, 4) or rate <= 0 or channels <= 0:
+                raise ValueError('unsupported WAV format')
+            position = 0
+            total = wav.getnframes()
+            while True:
+                raw = wav.readframes(self.blocksize)
+                if not raw:
+                    if position < total:
+                        raise ValueError('truncated WAV data')
+                    break
+                if len(raw) % (channels * width):
+                    raise ValueError('truncated WAV frame')
+                if width == 1:
+                    samples = (np.frombuffer(raw, np.uint8).astype(np.float32) - 128) / 128
+                elif width == 3:
+                    b = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(np.int32)
+                    values = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+                    samples = ((values ^ 0x800000) - 0x800000).astype(np.float32) / 8388608
+                else:
+                    samples = np.frombuffer(raw, dtype='<i%d' % width).astype(np.float32) / float(2 ** (width * 8 - 1))
+                samples = samples.reshape(-1, channels)
+                yield AudioFrame(samples, rate, position)
+                position += len(samples)
+
+
+class TestSignalSource(AudioSource):
+    __test__ = False
+
+    def __init__(self, kind, duration, samplerate=16000, channels=1, blocksize=1024, frequency=440, seed=0):
+        super().__init__()
+        if kind not in ('sine', 'silence', 'impulse', 'step', 'noise'):
+            raise ValueError('unknown signal')
+        if duration < 0 or samplerate <= 0 or channels <= 0 or blocksize <= 0:
+            raise ValueError('invalid signal dimensions')
+        self.kind, self.duration, self.samplerate = kind, duration, samplerate
+        self.channels, self.blocksize, self.frequency, self.seed = channels, blocksize, frequency, seed
+
+    def frames(self):
+        total = int(self.duration * self.samplerate)
+        rng = np.random.default_rng(self.seed)
+        for position in range(0, total, self.blocksize):
+            n = min(self.blocksize, total - position)
+            indices = np.arange(position, position + n)
+            if self.kind == 'sine':
+                data = np.sin(2 * np.pi * self.frequency * indices / self.samplerate)
+            elif self.kind == 'impulse':
+                data = (indices == 0).astype(float)
+            elif self.kind == 'step':
+                data = (indices >= total // 2).astype(float)
+            elif self.kind == 'noise':
+                data = rng.uniform(-1, 1, n)
+            else:
+                data = np.zeros(n)
+            samples = np.repeat(data.astype(np.float32)[:, None], self.channels, axis=1)
+            yield AudioFrame(samples, self.samplerate, position)
