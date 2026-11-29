@@ -4,6 +4,7 @@ import logging
 import numpy as np
 
 from . import audio_device
+from .audio_sources import AudioFrame
 from .pipeline import BypassPipeline
 
 
@@ -22,17 +23,23 @@ class BypassController:
         self._current_samplerate = None
         self.last_input_rms = 0.0
         self.last_output_rms = 0.0
-        self._transcribe_sink_id = None
-        self.vad_window_ms = 30
-        self.vad_silence_ms = 500
+        self._source_listener = None
         # debug logging removed for production
         self._logger = logging.getLogger(__name__)
 
     def is_running(self):
         return self.stream is not None
 
+    @property
+    def samplerate(self):
+        return self._current_samplerate
+
     def start(self, selected_input, selected_output):
-        self._logger.debug("[Bypass] start() called sel_in=%s sel_out=%s", selected_input, selected_output)
+        self._logger.debug(
+            "[Bypass] start() called sel_in=%s sel_out=%s",
+            selected_input,
+            selected_output,
+        )
 
         if not audio_device.is_available():
             self._logger.error("sounddevice library not available")
@@ -89,14 +96,17 @@ class BypassController:
                     picked_in = None
                     picked_out = None
                     for h in hostapis or []:
-                        for idx in (h.get("devices") or []):
+                        for idx in h.get("devices") or []:
                             try:
                                 d = devs[int(idx)]
                             except Exception:
                                 continue
                             if picked_in is None and d.get("max_input_channels", 0) > 0:
                                 picked_in = int(idx)
-                            if picked_out is None and d.get("max_output_channels", 0) > 0:
+                            if (
+                                picked_out is None
+                                and d.get("max_output_channels", 0) > 0
+                            ):
                                 picked_out = int(idx)
                             if picked_in is not None and picked_out is not None:
                                 break
@@ -133,7 +143,12 @@ class BypassController:
                     f = np.clip(f, -1.0, 1.0)
                     return f.astype(target_dtype)
 
+            position = 0
+            active_listener = None
+            listener_start = 0
+
             def callback(indata, outdata, frames, time, status):
+                nonlocal position, active_listener, listener_start
                 if status:
                     self._logger.warning("Stream callback status: %s", status)
                 try:
@@ -157,7 +172,6 @@ class BypassController:
                     except Exception:
                         pass
 
-
                     # process via pipeline
                     try:
                         if self._pipeline is not None:
@@ -166,7 +180,6 @@ class BypassController:
                             out_frames = fdata
                     except Exception:
                         out_frames = fdata
-
 
                     # update output level from pipeline if available
                     try:
@@ -217,6 +230,19 @@ class BypassController:
                                 outdata[:, nch:] = 0
                     except Exception:
                         outdata.fill(0)
+                    listener = self._source_listener
+                    if listener is not active_listener:
+                        active_listener, listener_start = listener, position
+                    if listener is not None:
+                        try:
+                            listener[0](
+                                AudioFrame(
+                                    out_frames, samplerate, position - listener_start
+                                )
+                            )
+                        except Exception:
+                            self._logger.exception("ASR frame submission failed")
+                    position += frames
                 except Exception:
                     outdata.fill(0)
 
@@ -229,7 +255,16 @@ class BypassController:
             self.stream.start()
             return {"running": True}
         except Exception as e:
+            if self.stream is not None:
+                try:
+                    self.stream.close()
+                except Exception:
+                    self._logger.exception("Failed to close stream after start failure")
             self.stream = None
+            self._current_samplerate = None
+            if self._pipeline is not None:
+                self._pipeline.stop()
+                self._pipeline = None
             self._logger.exception("Bypass start() exception: %s", str(e))
             return {"error": str(e), "trace": traceback.format_exc()}
 
@@ -277,123 +312,13 @@ class BypassController:
         except Exception as e:
             return {"error": str(e), "trace": traceback.format_exc()}
 
-    # Transcription / VAD control moved here to centralize numpy usage
-    def set_transcribe_enabled(self, enabled: bool):
-        try:
-            enabled = bool(enabled)
-            self.vad_enabled = enabled
-            # register/unregister internal VAD sink
-            if enabled and self._transcribe_sink_id is None:
+    def attach_source(self, callback):
+        if not self.is_running():
+            raise RuntimeError("バイパスが停止しています")
+        self._source_listener = (callback, None)
 
-                def _vad_sink(frames_np: np.ndarray):
-                    try:
-                        if not hasattr(_vad_sink, "buf"):
-                            _vad_sink.buf = bytearray()
-                            _vad_sink.speech_buf = bytearray()
-                            _vad_sink.in_speech = False
-                            _vad_sink.silence_ms = 0
-                            _vad_sink.frame_ms = int(self.vad_window_ms or 30)
-                            _vad_sink.vad = None
-                            try:
-                                sr = int(self._current_samplerate or 16000)
-                            except Exception:
-                                sr = 16000
-                            if sr in (8000, 16000, 32000, 48000):
-                                try:
-                                    import webrtcvad
-
-                                    _vad_sink.vad = webrtcvad.Vad(2)
-                                except Exception:
-                                    _vad_sink.vad = None
-
-                        sr = int(self._current_samplerate or 16000)
-
-                        arr = np.asarray(frames_np, dtype=np.float32)
-                        if arr.ndim > 1:
-                            mono = np.mean(arr, axis=1)
-                        else:
-                            mono = arr
-                        mono = np.clip(mono, -1.0, 1.0)
-                        int16 = (mono * 32767.0).astype(np.int16)
-                        bytes_chunk = int16.tobytes()
-
-                        _vad_sink.buf.extend(bytes_chunk)
-
-                        frame_bytes = int(sr * (_vad_sink.frame_ms / 1000.0) * 2)
-                        while len(_vad_sink.buf) >= frame_bytes:
-                            frame = bytes(_vad_sink.buf[:frame_bytes])
-                            del _vad_sink.buf[:frame_bytes]
-                            is_speech = False
-                            if _vad_sink.vad is not None:
-                                try:
-                                    is_speech = _vad_sink.vad.is_speech(frame, sr)
-                                except Exception:
-                                    is_speech = False
-                            else:
-                                try:
-                                    tmp = (
-                                        np.frombuffer(frame, dtype=np.int16).astype(
-                                            np.float32
-                                        )
-                                        / 32767.0
-                                    )
-                                    rms = float(
-                                        np.sqrt(
-                                            np.mean(np.square(tmp.astype(np.float64)))
-                                        )
-                                    )
-                                    is_speech = rms > 1e-4
-                                except Exception:
-                                    is_speech = False
-
-                            if is_speech:
-                                _vad_sink.speech_buf.extend(frame)
-                                _vad_sink.in_speech = True
-                                _vad_sink.silence_ms = 0
-                            else:
-                                if _vad_sink.in_speech:
-                                    _vad_sink.silence_ms += _vad_sink.frame_ms
-                                    if _vad_sink.silence_ms >= int(
-                                        self.vad_silence_ms or 500
-                                    ):
-                                        try:
-                                            b = bytes(_vad_sink.speech_buf)
-                                            arr16 = (
-                                                np.frombuffer(b, dtype=np.int16).astype(
-                                                    np.float32
-                                                )
-                                                / 32767.0
-                                            )
-                                            try:
-                                                self._logger.info(
-                                                    "VAD utterance end, samples=%s, sr=%s",
-                                                    arr16.size,
-                                                    sr,
-                                                )
-                                            except Exception:
-                                                pass
-                                        except Exception:
-                                            pass
-                                        _vad_sink.speech_buf = bytearray()
-                                        _vad_sink.in_speech = False
-                                        _vad_sink.silence_ms = 0
-                                else:
-                                    pass
-                    except Exception:
-                        pass
-
-                resp = self.sink_mgr.register(_vad_sink)
-                if resp and resp.get("ok"):
-                    self._transcribe_sink_id = resp.get("id")
-            elif (not enabled) and self._transcribe_sink_id is not None:
-                try:
-                    self.sink_mgr.unregister(self._transcribe_sink_id)
-                except Exception:
-                    pass
-                self._transcribe_sink_id = None
-            return {"enabled": enabled}
-        except Exception as e:
-            return {"error": str(e)}
+    def detach_source(self):
+        self._source_listener = None
 
     def get_levels(self):
         try:

@@ -10,6 +10,8 @@ from .settings_manager import SettingsManager
 from .sink_manager import SinkManager
 from .recorder import Recorder
 from .bypass_controller import BypassController
+from .audio_sources import MicrophoneSource
+from .transcription_controls import TranscriptionControls
 
 from . import audio_device
 
@@ -65,13 +67,8 @@ class Api:
         self.dehiss_lpf_hz = 9000.0
         self.dehiss_threshold_db = -58.0
         self.dehiss_strength = 0.65
-        # Transcription / VAD settings
-        self.transcribe_enabled = False
-        # simple VAD experiment params
-        self.vad_window_ms = 30
-        self.vad_silence_ms = 500
-        # sink id for internal VAD/transcription sink
-        self._transcribe_sink_id = None
+        self._transcription = TranscriptionControls()
+        self._window = None
         # Settings persistence
         self._settings_manager = SettingsManager()
         self._apply_settings(self._settings_manager.load())
@@ -229,7 +226,9 @@ class Api:
         try:
             try:
                 if getattr(self, "_logger", None) is not None:
-                    self._logger.info("Applying settings from load/reset: %s", str(settings))
+                    self._logger.info(
+                        "Applying settings from load/reset: %s", str(settings)
+                    )
             except Exception:
                 pass
             if not isinstance(settings, dict):
@@ -326,7 +325,9 @@ class Api:
                     try:
                         bypass_controller.apply_settings(settings)
                     except Exception:
-                        self._logger.exception("Failed to apply settings to bypass controller")
+                        self._logger.exception(
+                            "Failed to apply settings to bypass controller"
+                        )
         except Exception:
             pass
 
@@ -387,7 +388,9 @@ class Api:
                 samplerate,
                 channels,
             )
-            return self._recorder.start(target_path, samplerate, channels, device=self.selected_input)
+            return self._recorder.start(
+                target_path, samplerate, channels, device=self.selected_input
+            )
         except Exception as e:
             return {"error": str(e), "trace": traceback.format_exc()}
 
@@ -528,18 +531,18 @@ class Api:
         except Exception:
             pass
 
-    # Transcription toggle and VAD helper (experiment)
-    def set_transcribe_enabled(self, enabled: bool):
+    def transcription(self, action, data=None):
         try:
-            # delegate to bypass controller if available
-            bypass_controller = getattr(self, "_bypass_controller", None)
-            if bypass_controller is not None:
-                return bypass_controller.set_transcribe_enabled(enabled)
-            # otherwise fall back to previous behavior (minimal)
-            self.transcribe_enabled = bool(enabled)
-            return {"enabled": self.transcribe_enabled}
-        except Exception as e:
-            return {"error": str(e)}
+            return self._transcription.action(self, action, data or {})
+        except Exception as exc:
+            return {"error": str(exc) or "操作に失敗しました"}
+
+    def _close(self):
+        self._transcription.close()
+        if self.is_running()["running"]:
+            self.stop_bypass()
+        if self._recorder.is_recording() or self._record_stream is not None:
+            self.stop_record()
 
     def set_gain_db(self, db):
         try:
@@ -827,16 +830,6 @@ class Api:
         except Exception as e:
             return {"error": "invalid value", "detail": str(e)}
 
-    def get_transcribe_settings(self):
-        try:
-            return {
-                "enabled": bool(self.transcribe_enabled),
-                "vad_window_ms": int(self.vad_window_ms),
-                "vad_silence_ms": int(self.vad_silence_ms),
-            }
-        except Exception as e:
-            return {"error": str(e)}
-
     def is_running(self):
         try:
             bypass_controller = getattr(self, "_bypass_controller", None)
@@ -847,6 +840,15 @@ class Api:
         return {"running": self.stream is not None}
 
     def start_bypass(self):
+        with self._transcription.lock:
+            session = self._transcription.session
+            if session.active and isinstance(session.source, MicrophoneSource):
+                return {
+                    "error": "マイク文字起こしを停止してからバイパスを開始してください"
+                }
+            return self._start_bypass()
+
+    def _start_bypass(self):
         # Delegate to BypassController if available
         try:
             # If devices not explicitly selected, try to use system defaults
@@ -883,6 +885,16 @@ class Api:
         return {"error": "unable to start bypass"}
 
     def stop_bypass(self):
+        with self._transcription.lock:
+            session = self._transcription.session
+            if (
+                isinstance(session.source, MicrophoneSource)
+                and session.source.bypass is not None
+            ):
+                session.stop()
+            return self._stop_bypass()
+
+    def _stop_bypass(self):
         try:
             self._logger.info("API: stop_bypass requested")
             bypass_controller = getattr(self, "_bypass_controller", None)

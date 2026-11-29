@@ -18,6 +18,7 @@ class TranscriptSegment:
     end: float
     text: str
     language: str | None = None
+    final: bool = True
 
 
 class TranscriptionEngine(ABC):
@@ -30,21 +31,33 @@ class TranscriptionEngine(ABC):
 
 
 class FasterWhisperEngine(TranscriptionEngine):
-    def __init__(self, model_path):
+    def __init__(self, model_path, device="cpu"):
         # Import and model loading are deliberately delayed until explicitly enabled.
-        from faster_whisper import WhisperModel
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise RuntimeError("faster-whisper をインストールしてください") from exc
+
+        model_path = Path(model_path).resolve()
+        if not (model_path / "tokenizer.json").is_file():
+            raise ValueError("tokenizer.json がありません")
 
         self.model = WhisperModel(
-            str(Path(model_path).resolve()),
-            device="cpu",
-            compute_type="int8",
+            str(model_path),
+            device=device,
+            compute_type="int8" if device == "cpu" else "float16",
             cpu_threads=4,
             local_files_only=True,
         )
 
     def transcribe(self, samples, language):
-        segments, _ = self.model.transcribe(samples, language=language, beam_size=5)
-        return [(s.start, s.end, s.text.strip()) for s in segments]
+        segments, info = self.model.transcribe(
+            samples, language=language, beam_size=5, condition_on_previous_text=False
+        )
+        for segment in segments:
+            text = segment.text.strip()
+            if text:
+                yield segment.start, segment.end, text, info.language
 
     def close(self):
         self.model = None
@@ -115,6 +128,13 @@ class UtteranceDetector:
         return result
 
     def flush(self):
+        if len(self.pending) and not self.active:
+            padded = np.pad(self.pending, (0, 480 - len(self.pending)))
+            if self.is_speech(padded):
+                self.start = self.position - len(self.pre) * 480
+                self.active = list(self.pre)
+                self.active.append(self.pending)
+                self.pending = np.empty(0, dtype=np.float32)
         if not self.active:
             return []
         if len(self.pending):
@@ -133,6 +153,7 @@ class TranscriptionWorker:
         language="ja",
         max_queue=128,
         detector_factory=UtteranceDetector,
+        on_result=None,
     ):
         if samplerate <= 0:
             raise ValueError("invalid sample rate")
@@ -140,6 +161,7 @@ class TranscriptionWorker:
         self.samplerate = samplerate
         self.language = language
         self.detector_factory = detector_factory
+        self.on_result = on_result
         self.queue = queue.Queue(maxsize=max_queue)
         self.results = []
         self.dropped = 0
@@ -148,6 +170,8 @@ class TranscriptionWorker:
         self._lock = threading.Lock()
         self._thread = None
         self._accepting = False
+        self._cancel = threading.Event()
+        self._position = 0
 
     def start(self):
         if self._thread is not None:
@@ -157,20 +181,42 @@ class TranscriptionWorker:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def submit(self, samples):
+    def submit(self, samples, *, wait=False, stop=None, position=None):
+        if position is None:
+            position = self._position
+        self._position = position + len(samples)
+        block = (position, np.asarray(samples, dtype=np.float32).copy())
+        while True:
+            if self._enqueue(block, wait=wait):
+                return True
+            if not wait or not self._accepting or (stop is not None and stop.is_set()):
+                return False
+            self._cancel.wait(0.01)
+
+    def _enqueue(self, block, *, wait):
         with self._lock:
             if not self._accepting:
                 return False
             try:
-                self.queue.put_nowait(np.asarray(samples, dtype=np.float32).copy())
+                self.queue.put_nowait(block)
                 return True
             except queue.Full:
-                self.dropped += 1
+                if not wait:
+                    self.dropped += 1
                 return False
 
-    def stop(self, timeout=None):
+    def finish(self, *, cancel=False):
         with self._lock:
             self._accepting = False
+            if cancel:
+                self._cancel.set()
+
+    @property
+    def alive(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def stop(self, timeout=None, *, cancel=False):
+        self.finish(cancel=cancel)
         if self._thread is not None:
             self._thread.join(timeout)
             return not self._thread.is_alive()
@@ -186,25 +232,59 @@ class TranscriptionWorker:
             # Carry source samples across blocks, so resampling boundaries are stable.
             chunks = []
             count = 0
+            expected = 0
+            offset = 0.0
 
             def recognize(utterances):
                 for start, audio in utterances:
+                    if self._cancel.is_set():
+                        return
                     self.state = "recognizing"
-                    for begin, end, text in engine.transcribe(audio, self.language):
-                        self.results.append(
-                            TranscriptSegment(
-                                start + begin, start + end, text, self.language
-                            )
+                    for begin, end, text, *language in engine.transcribe(
+                        audio, self.language
+                    ):
+                        if self._cancel.is_set():
+                            return
+                        base = offset + start
+                        limit = len(audio) / 16000
+                        segment = TranscriptSegment(
+                            base + min(begin, limit),
+                            base + min(end, limit),
+                            text,
+                            language[0] if language else self.language,
                         )
+                        if self.on_result is None:
+                            self.results.append(segment)
+                        else:
+                            self.on_result(segment)
                     self.state = "listening"
 
-            while True:
+            def flush():
+                if count:
+                    recognize(
+                        detector.feed(
+                            resample_poly(
+                                np.concatenate(chunks),
+                                ratio.numerator,
+                                ratio.denominator,
+                            ).astype(np.float32)
+                        )
+                    )
+                recognize(detector.flush())
+
+            while not self._cancel.is_set():
                 try:
-                    block = self.queue.get(timeout=0.05)
+                    position, block = self.queue.get(timeout=0.05)
                 except queue.Empty:
                     if not self._accepting:
                         break
                     continue
+                if position != expected:
+                    flush()
+                    detector = self.detector_factory()
+                    chunks, count = [], 0
+                    offset = position / self.samplerate
+                expected = position + len(block)
                 mono = block.mean(axis=1) if block.ndim > 1 else block
                 chunks.append(mono)
                 count += len(mono)
@@ -224,18 +304,23 @@ class TranscriptionWorker:
                             ).astype(np.float32)
                         )
                     )
-            if count:
-                recognize(
-                    detector.feed(
-                        resample_poly(
-                            np.concatenate(chunks), ratio.numerator, ratio.denominator
-                        ).astype(np.float32)
-                    )
-                )
-            recognize(detector.flush())
+            if not self._cancel.is_set():
+                flush()
         except Exception as exc:
             self.error = str(exc)
         finally:
-            if engine is not None:
-                engine.close()
-            self.state = "error" if self.error else "stopped"
+            self.finish()
+            try:
+                if engine is not None:
+                    engine.close()
+            except Exception as exc:
+                self.error = self.error or str(exc)
+            while not self.queue.empty():
+                self.queue.get_nowait()
+            self.state = (
+                "error"
+                if self.error
+                else "cancelled"
+                if self._cancel.is_set()
+                else "stopped"
+            )

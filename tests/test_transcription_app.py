@@ -1,0 +1,119 @@
+import json
+import threading
+from functools import partial
+import wave
+
+import numpy as np
+from pymic.api import Api
+from pymic.transcription import (
+    MockTranscriptionEngine,
+    TranscriptionWorker,
+    UtteranceDetector,
+)
+from pymic.transcription_controls import TranscriptionControls
+from pymic.transcription_session import TranscriptionSession
+
+
+CONFIG = dict(source="wav", model="external", language="ja", device="cpu")
+
+
+def application(tmp_path, engine, monkeypatch):
+    model = tmp_path / "local-model"
+    model.mkdir()
+    for name in ("config.json", "tokenizer.json", "model.bin"):
+        (model / name).write_text("{}", encoding="utf-8")
+    wav = tmp_path / "speech.wav"
+    with wave.open(str(wav), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        file.writeframes(np.full(4000, 12000, dtype="<i2").tobytes())
+    session = TranscriptionSession(
+        lambda path, device: engine,
+        partial(
+            TranscriptionWorker,
+            max_queue=1,
+            detector_factory=lambda: UtteranceDetector(lambda _: True),
+        ),
+    )
+    api = Api()
+    controls = TranscriptionControls(tmp_path / "preferences.json", session)
+    api._transcription = controls
+    controls.external = model
+    controls.wav = wav
+    return api
+
+
+def no_io(*args, **kwargs):
+    raise AssertionError(
+        "WAV recognition attempted to open a device or use the network"
+    )
+
+
+def test_api_wav_eof_and_export_offline(tmp_path, monkeypatch):
+    import webview
+
+    monkeypatch.setattr("pymic.audio_device.create_input_stream", no_io)
+    monkeypatch.setattr("pymic.audio_device.create_stream", no_io)
+    monkeypatch.setattr("pymic.model_manager.urlopen", no_io)
+    engine = MockTranscriptionEngine()
+    api = application(tmp_path, engine, monkeypatch)
+    act = api.transcription
+    assert not act("status")["active"]
+    assert act("start", CONFIG)["ok"]
+    api._transcription.session.thread.join(5)
+    status = act("status")
+    assert status["state"] == "stopped" and status["dropped"] == 0
+    assert status["segments"][0] == dict(
+        id=1, start=0.0, end=0.5, text="テスト", language="ja", final=True
+    )
+    assert act("copy") == {"text": "テスト\n"}
+
+    class Window:
+        def create_file_dialog(self, dialog, **kwargs):
+            assert dialog == webview.FileDialog.SAVE
+            return (str(tmp_path / kwargs["save_filename"]),)
+
+    api._window = Window()
+    for format in ("txt", "srt", "json"):
+        assert act("export", {"format": format}) == {"saved": True}
+    assert (tmp_path / "transcript.txt").read_text(encoding="utf-8") == "テスト\n"
+    assert "00:00:00,000 --> 00:00:00,500" in (tmp_path / "transcript.srt").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        json.loads((tmp_path / "transcript.json").read_text(encoding="utf-8"))[0][
+            "language"
+        ]
+        == "ja"
+    )
+    assert act("clear")["ok"]
+    assert act("status")["segments"] == []
+    api._close()
+    assert engine.closed
+
+
+def test_cancel_during_inference_discards_pending_and_releases(tmp_path, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    class Engine(MockTranscriptionEngine):
+        def transcribe(self, samples, language):
+            entered.set()
+            assert release.wait(5)
+            yield 0, 0.5, "中止された結果"
+
+    engine = Engine()
+    api = application(tmp_path, engine, monkeypatch)
+    session = api._transcription.session
+    assert api.transcription("start", CONFIG)["ok"]
+    assert entered.wait(5)
+    assert api.transcription("cancel")["ok"]
+    assert api.transcription("status")["state"] == "cancelling"
+    assert api.transcription("start", CONFIG).get("error")
+    release.set()
+    session.thread.join(5)
+    assert not session.active
+    assert not session.worker.alive
+    assert not session.source.alive
+    assert engine.closed
+    assert api.transcription("status")["state"] == "cancelled"
+    assert api.transcription("copy")["text"] == ""
+    api._close()

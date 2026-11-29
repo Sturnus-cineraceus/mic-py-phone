@@ -45,10 +45,13 @@ def main():
     html_path = Path(__file__).parent.parent / "web" / "index.html"
     url = html_path.resolve().as_uri()
     api = Api()
-    webview.create_window(
-        "pymic - Audio Bypass", url, width=900, height=700, js_api=api
+    api._window = webview.create_window(
+        "pymic", url, width=900, height=700, min_size=(520, 480), js_api=api
     )
-    webview.start()
+    try:
+        webview.start()
+    finally:
+        api._close()
 
 
 if __name__ == "__main__":

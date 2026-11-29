@@ -113,3 +113,69 @@ button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radi
   -ms-user-select: text;
   user-select: text;
 }
+[hidden] { display: none !important; }
+
+.view-switch, .asr-row, .asr-result-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.view-switch { margin-bottom: 14px; }
+.view-switch button[aria-pressed="true"] {
+  background: #245988;
+  border-color: #245988;
+  color: #fff;
+}
+.transcript button, .transcript select, .view-switch button {
+  min-height: 34px;
+  border: 1px solid #b5c5d4;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.transcript button:disabled { opacity: .5; cursor: default; }
+.asr-config {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 12px;
+  min-inline-size: 0;
+  border: 1px solid #d2dce5;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 0 0 12px;
+}
+.asr-config label { display: grid; gap: 4px; min-width: 0; }
+.asr-full { grid-column: 1 / -1; }
+.asr-row span { min-width: 0; overflow-wrap: anywhere; }
+.asr-models { border-bottom: 1px solid #d2dce5; padding: 8px 0 12px; }
+.asr-models summary { cursor: pointer; font-weight: 600; }
+.asr-models > .asr-row { margin-top: 10px; }
+#asrCatalog, #asrResults { list-style: none; padding: 0; }
+#asrCatalog li { justify-content: space-between; padding: 4px 0; }
+#asrDownloadStatus:empty { display: none; }
+.asr-actions { padding: 14px 0; }
+.asr-actions label { font-weight: 600; }
+.asr-result-heading { justify-content: space-between; }
+.asr-result-heading h3 { margin: 4px 0; }
+.asr-save { display: inline-flex; gap: 6px; align-items: center; }
+.asr-empty, #asrNotice { color: #536476; }
+#asrError { color: #922b26; overflow-wrap: anywhere; }
+#asrResults {
+  max-height: 48vh;
+  overflow: auto;
+  border: 1px solid #d2dce5;
+  border-radius: 8px;
+  margin: 10px 0 0;
+}
+#asrResults li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e5ebf0;
+  overflow-wrap: anywhere;
+}
+#asrResults time { font-size: .82em; font-variant-numeric: tabular-nums; color: #536476; }
+@media (max-width: 560px) {
+  #asrResults li { grid-template-columns: minmax(0, 1fr); }
+}

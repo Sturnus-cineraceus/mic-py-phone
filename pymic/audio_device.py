@@ -1,4 +1,6 @@
 import traceback
+from contextlib import contextmanager
+import sys
 
 try:
     import sounddevice as sd
@@ -9,6 +11,26 @@ import logging
 
 def is_available():
     return sd is not None
+
+
+@contextmanager
+def input_thread():
+    """Give a Windows capture thread a COM apartment for WASAPI."""
+    if sys.platform != "win32":
+        yield
+        return
+    from ctypes import windll
+
+    ole = windll.ole32
+    result = ole.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED
+    already_initialized_in_other_mode = -2147417850  # RPC_E_CHANGED_MODE
+    if result < 0 and result != already_initialized_in_other_mode:
+        raise OSError(f"CoInitializeEx failed: 0x{result & 0xFFFFFFFF:08x}")
+    try:
+        yield
+    finally:
+        if result >= 0:
+            ole.CoUninitialize()
 
 
 def query_hostapis():
