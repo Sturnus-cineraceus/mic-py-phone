@@ -78,7 +78,7 @@ def test_transcription_browser_controls():
             page.get_by_role("button", name="Whisper small 再試行")
         ).to_be_visible()
         assert page.evaluate(
-            "document.documentElement.scrollWidth === window.innerWidth"
+            "document.documentElement.scrollWidth === document.documentElement.clientWidth"
         )
         assert not errors
         browser.close()

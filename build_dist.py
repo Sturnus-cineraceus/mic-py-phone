@@ -52,6 +52,8 @@ def main():
         add_binary,
         "--add-data",
         add_data,
+        "--additional-hooks-dir",
+        str(repo_root / "build_tools" / "pyinstaller_hooks"),
         "main.py",
     ]
 

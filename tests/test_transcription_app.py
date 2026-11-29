@@ -7,6 +7,7 @@ import numpy as np
 from pymic.api import Api
 from pymic.transcription import (
     MockTranscriptionEngine,
+    TranscriptSegment,
     TranscriptionWorker,
     UtteranceDetector,
 )
@@ -117,3 +118,16 @@ def test_cancel_during_inference_discards_pending_and_releases(tmp_path, monkeyp
     assert api.transcription("status")["state"] == "cancelled"
     assert api.transcription("copy")["text"] == ""
     api._close()
+
+
+def test_long_sessions_bound_result_storage_and_polling():
+    session = TranscriptionSession()
+    for index in range(10005):
+        session._append(TranscriptSegment(index, index + 1, "テスト", "ja"))
+    status = session.status(0)
+    assert status["minimum"] == 6 and status["evicted"] == 5
+    assert [s["id"] for s in status["segments"]] == list(range(9806, 10006))
+    assert session.transcript("txt").count("\n") == 10000
+    session.clear()
+    status = session.status(10005)
+    assert status["minimum"] == 10006 and status["segments"] == []

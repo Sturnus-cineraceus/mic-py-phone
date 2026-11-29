@@ -58,3 +58,19 @@ def test_engine_error_releases_resources():
     assert worker.state == "error"
     assert worker.error == "recognition failed"
     assert engine.closed
+
+
+def test_gap_preserves_original_timestamps():
+    worker = TranscriptionWorker(
+        MockTranscriptionEngine,
+        16000,
+        detector_factory=lambda: UtteranceDetector(lambda _: True),
+    )
+    worker.start()
+    assert worker.submit(np.ones(480, dtype=np.float32), position=0)
+    assert worker.submit(np.ones(480, dtype=np.float32), position=16000)
+    assert worker.stop(5)
+    assert [(segment.start, segment.end) for segment in worker.results] == [
+        (0.0, 0.03),
+        (1.0, 1.03),
+    ]

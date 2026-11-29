@@ -50,8 +50,8 @@ class AudioSource:
             self._thread.start()
 
     def stop(self):
-        self.request_stop()
         with self._lock:
+            self.request_stop()
             thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join()
