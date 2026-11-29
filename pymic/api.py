@@ -12,6 +12,7 @@ from .recorder import Recorder
 from .bypass_controller import BypassController
 from .audio_sources import MicrophoneSource
 from .transcription_controls import TranscriptionControls
+from .presets import PresetManager
 
 from . import audio_device
 
@@ -71,6 +72,7 @@ class Api:
         self._window = None
         # Settings persistence
         self._settings_manager = SettingsManager()
+        self._presets = PresetManager(self._settings_manager.settings_path)
         self._apply_settings(self._settings_manager.load())
         self._logger = logging.getLogger(__name__)
         # current stream samplerate (set when bypass starts)
@@ -543,6 +545,58 @@ class Api:
             self.stop_bypass()
         if self._recorder.is_recording() or self._record_stream is not None:
             self.stop_record()
+
+    def preset(self, action, data=None):
+        data = data or {}
+        selected, name = data.get("selected"), data.get("name")
+        try:
+            if action == "list":
+                return self._presets.list()
+            if action == "apply":
+                self._apply_settings(self._presets.get(selected))
+                self._maybe_apply_pipeline_settings()
+                name = selected
+            elif action in ("create", "update"):
+                name = self._presets.store(
+                    selected if action == "update" else name,
+                    self._collect_settings(),
+                    update=action == "update",
+                )
+            elif action in ("rename", "duplicate"):
+                name = self._presets.edit(
+                    selected, name or "", duplicate=action == "duplicate"
+                )
+            elif action == "delete":
+                name = self._presets.edit(selected)
+            elif action in ("import", "export"):
+                name = self._preset_dialog(action, selected)
+            else:
+                raise ValueError("未対応のプリセット操作です")
+            return {"ok": True, "name": name}
+        except Exception as exc:
+            return {"error": str(exc) or "プリセットの操作に失敗しました"}
+
+    def _preset_dialog(self, action, selected):
+        from pathlib import Path
+        from webview import FileDialog
+
+        if self._window is None:
+            raise ValueError("ウィンドウが開いていません")
+        exporting = action == "export"
+        paths = self._window.create_file_dialog(
+            FileDialog.SAVE if exporting else FileDialog.OPEN,
+            save_filename="pymic-preset.json",
+            file_types=("JSON (*.json)",),
+        )
+        if not paths:
+            return None
+        path = Path(paths[0] if isinstance(paths, (list, tuple)) else paths)
+        if exporting:
+            if path.suffix.lower() != ".json":
+                path = path.with_name(path.name + ".json")
+            self._presets.export_file(selected, path)
+            return selected
+        return self._presets.import_file(path)
 
     def set_gain_db(self, db):
         try:

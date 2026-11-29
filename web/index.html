@@ -77,6 +77,30 @@
         </button>
       </div>
 
+      <details id="audioPresets" class="asr-models">
+        <summary>音声プリセット</summary>
+        <div class="asr-row">
+          <label class="asr-save">保存済み<select id="presetSelect"></select></label>
+          <button id="presetApply" type="button" disabled>適用</button>
+          <button id="presetUpdate" type="button" disabled>現在値で更新</button>
+          <button id="presetExport" type="button" disabled>JSON 書き出し</button>
+          <button id="presetImport" type="button">JSON 読み込み</button>
+          <button id="presetAskDelete" type="button" disabled>削除…</button>
+        </div>
+        <div class="asr-row">
+          <label class="asr-save">名前<input id="presetName" type="text" maxlength="80"></label>
+          <button id="presetCreate" type="button" disabled>現在値を新規保存</button>
+          <button id="presetRename" type="button" disabled>名前を変更</button>
+          <button id="presetDuplicate" type="button" disabled>複製</button>
+        </div>
+        <div id="presetConfirmation" class="asr-row" hidden>
+          <span id="presetDeleteQuestion"></span>
+          <button id="presetDelete" type="button">削除する</button>
+          <button id="presetKeep" type="button">戻る</button>
+        </div>
+        <p id="presetMessage" role="status" hidden></p>
+      </details>
+
       <!-- 詳細設定（アコーディオン）: 下部に移動 -->
       <div class="accordion" style="margin-top:16px">
         <button id="audioToggle" class="accordion-header" aria-expanded="false" aria-controls="audioControls">音声コンソール ▸</button>
@@ -198,5 +222,6 @@
   <script src="js/settings.js"></script>
   <script src="script.js"></script>
   <script src="js/transcription.js"></script>
+  <script src="js/presets.js"></script>
 </body>
 </html>

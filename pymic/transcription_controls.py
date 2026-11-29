@@ -4,7 +4,6 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-import tempfile
 import threading
 
 from . import audio_device
@@ -17,6 +16,7 @@ from .model_manager import (
     resolve_path,
 )
 from .transcription_session import TranscriptionSession
+from .settings_manager import write_json_atomic
 
 
 class TranscriptionControls:
@@ -60,28 +60,13 @@ class TranscriptionControls:
             language=language,
             device=device,
         )
-        temporary = None
         self.preference_error = None
         try:
-            self.preferences.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                suffix=".part",
-                dir=self.preferences.parent,
-                delete=False,
-            ) as stream:
-                temporary = Path(stream.name)
-                json.dump(data, stream, ensure_ascii=False, indent=2)
-                stream.write("\n")
-            temporary.replace(self.preferences)
+            write_json_atomic(self.preferences, data)
         except OSError as exc:
             self.preference_error = (
                 f"設定はこの起動中のみ有効です。保存できませんでした ({exc})"
             )
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
         self.root, self.external, self.model, self.language, self.device = (
             root,
             external,

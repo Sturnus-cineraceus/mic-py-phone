@@ -153,6 +153,10 @@ button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radi
 #asrCatalog, #asrResults { list-style: none; padding: 0; }
 #asrCatalog li { justify-content: space-between; padding: 4px 0; }
 #asrDownloadStatus:empty { display: none; }
+#presetSelect { max-width: min(240px, 60vw); }
+#presetName { min-width: 0; max-width: min(200px, 48vw); }
+#presetMessage { color: #79562b; overflow-wrap: anywhere; }
+.asr-save { min-inline-size: 0; }
 .asr-actions { padding: 14px 0; }
 .asr-actions label { font-weight: 600; }
 .asr-result-heading { justify-content: space-between; }

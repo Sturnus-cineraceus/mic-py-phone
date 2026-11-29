@@ -7,7 +7,7 @@ user data directory (e.g. %APPDATA%\\pymic on Windows) using appdirs.
 from __future__ import annotations
 
 import json
-import os
+import tempfile
 from pathlib import Path
 
 try:
@@ -59,6 +59,22 @@ DEFAULT_SETTINGS: dict = {
 }
 
 
+def write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".part", dir=path.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
+            stream.write("\n")
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 class SettingsManager:
     """Persist and restore user settings to/from a JSON file.
 
@@ -97,7 +113,9 @@ class SettingsManager:
         except (OSError, json.JSONDecodeError):
             import logging
 
-            logging.getLogger(__name__).exception("Failed to load settings, resetting to defaults")
+            logging.getLogger(__name__).exception(
+                "Failed to load settings, resetting to defaults"
+            )
             return self.reset_defaults()
 
     def save(self, settings: dict) -> None:
@@ -112,13 +130,12 @@ class SettingsManager:
         Raises:
             OSError: If the file cannot be written.
         """
-        self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self._settings_path, "w", encoding="utf-8") as fh:
-            json.dump(settings, fh, indent=2, ensure_ascii=False)
-            fh.write(os.linesep)
+        write_json_atomic(self._settings_path, settings)
         import logging
 
-        logging.getLogger(__name__).info("Saved settings to %s", str(self._settings_path))
+        logging.getLogger(__name__).info(
+            "Saved settings to %s", str(self._settings_path)
+        )
 
     def reset_defaults(self) -> dict:
         """Return a fresh copy of the default settings dict."""
