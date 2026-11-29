@@ -16,3 +16,6 @@ model.bin
 /.venv/
 *.part
 *.partial
+
+# Private audio and diagnostic sessions
+/sessions/

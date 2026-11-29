@@ -21,6 +21,11 @@ class AudioFrame:
     samples: np.ndarray
     samplerate: int
     position: int
+    raw: np.ndarray | None = None
+    status: dict | None = None
+    processing_ms: float | None = None
+    dsp_settings: dict | None = None
+    adc_time: float | None = None
 
     @property
     def channels(self):
@@ -131,7 +136,18 @@ class MicrophoneSource(AudioSource):
                 def capture(indata, frames, time_info, status):
                     nonlocal position, error
                     try:
-                        on_frame(AudioFrame(indata.copy(), rate, position))
+                        on_frame(
+                            AudioFrame(
+                                indata.copy(),
+                                rate,
+                                position,
+                                adc_time=getattr(time_info, "inputBufferAdcTime", None),
+                                status={
+                                    key: bool(getattr(status, key, False))
+                                    for key in ("input_underflow", "input_overflow")
+                                },
+                            )
+                        )
                         position += frames
                     except Exception as exc:
                         error = exc

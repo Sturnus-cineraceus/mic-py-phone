@@ -142,7 +142,19 @@ class BypassController:
                     active_listener, listener_start = listener, position
                 if listener is not None:
                     listener(
-                        AudioFrame(processed, samplerate, position - listener_start)
+                        AudioFrame(
+                            processed,
+                            samplerate,
+                            position - listener_start,
+                            raw=indata,
+                            dsp_settings=pipeline.settings,
+                            adc_time=getattr(time_info, "inputBufferAdcTime", None),
+                            status={
+                                key: bool(getattr(status, key, False))
+                                for key in metrics.flags
+                            },
+                            processing_ms=(perf_counter_ns() - start) / 1e6,
+                        )
                     )
             except Exception as exc:
                 outdata.fill(0)

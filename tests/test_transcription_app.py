@@ -64,7 +64,14 @@ def test_api_wav_eof_and_export_offline(tmp_path, monkeypatch):
     status = act("status")
     assert status["state"] == "stopped" and status["dropped"] == 0
     assert status["segments"][0] == dict(
-        id=1, start=0.0, end=0.5, text="テスト", language="ja", final=True
+        id=1,
+        start=0.0,
+        end=0.5,
+        text="テスト",
+        language="ja",
+        final=True,
+        utterance_id="u00000001",
+        diagnostics=None,
     )
     assert act("copy") == {"text": "テスト\n"}
 

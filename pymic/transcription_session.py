@@ -4,6 +4,9 @@ from collections import deque
 from dataclasses import asdict
 import json
 import threading
+from time import perf_counter
+
+from .diagnostics import DiagnosticSession, timestamp
 
 from .audio_sources import MicrophoneSource
 from .pipeline import BypassPipeline
@@ -29,14 +32,18 @@ class TranscriptionSession:
         self._next_id = 1
         self._first_id = 1
         self._evicted = 0
+        self.diagnostics = None
 
     @property
     def active(self):
         return self.thread is not None and self.thread.is_alive()
 
-    def start(self, source, model_loader, language, device, settings):
+    def start(
+        self, source, model_loader, language, device, settings, *, recording=None
+    ):
         if self.active:
             raise ValueError("現在の文字起こしが終了するまでお待ちください")
+        self.diagnostics = DiagnosticSession(**recording) if recording else None
         self.source = source
         self.worker = None
         self.state, self.error = "loading", None
@@ -72,6 +79,7 @@ class TranscriptionSession:
         pipeline = None
         engine = None
         source_started = False
+        last_dsp_settings = None
 
         def prepare(samplerate, channels):
             nonlocal pipeline
@@ -79,24 +87,70 @@ class TranscriptionSession:
                 pipeline = BypassPipeline(samplerate, channels, settings)
                 pipeline.start()
             worker = self.worker_factory(
-                lambda: engine, samplerate, language, on_result=self._append
+                lambda: engine,
+                samplerate,
+                language,
+                on_result=self._append,
+                **({"diagnostics": self.diagnostics} if self.diagnostics else {}),
             )
             worker.start()
             self.worker = worker
 
         def frame_received(frame):
+            nonlocal last_dsp_settings
             if self._stop.is_set():
                 return
             if self.worker is None:
                 prepare(frame.samplerate, frame.channels)
+            started = perf_counter()
             samples = (
                 pipeline.process_frame(frame.samples) if pipeline else frame.samples
             )
+            if self.diagnostics:
+                diag = self.diagnostics
+                current_settings = frame.dsp_settings if bypass else settings
+                if current_settings is not last_dsp_settings:
+                    diag.emit(
+                        "dsp_settings",
+                        position=frame.position,
+                        settings=current_settings,
+                        initial_state="shared_stream_state_not_serialized"
+                        if bypass and last_dsp_settings is None
+                        else "fresh_or_updated",
+                    )
+                    last_dsp_settings = current_settings
+                diag.audio(
+                    "raw",
+                    frame.raw if frame.raw is not None else frame.samples,
+                    frame.samplerate,
+                    frame.position,
+                )
+                diag.audio("processed", samples, frame.samplerate, frame.position)
+                diag.emit(
+                    "source",
+                    position=frame.position,
+                    samples=len(samples),
+                    samplerate=frame.samplerate,
+                    channels=frame.channels,
+                    status=frame.status,
+                    adc_time=frame.adc_time,
+                    processing_ms=frame.processing_ms
+                    if pipeline is None
+                    else (perf_counter() - started) * 1000,
+                )
             self.worker.submit(
                 samples, wait=not microphone, stop=self._stop, position=frame.position
             )
 
         def source_finished(reason, error):
+            if self.worker:
+                self.worker.flush_reason = reason
+            if self.diagnostics:
+                self.diagnostics.emit(
+                    "source_finished",
+                    reason=reason,
+                    error=str(error) if error else None,
+                )
             if reason == "error":
                 self.error = str(error) or "音声入力に失敗しました"
             self._source_done.set()
@@ -144,6 +198,12 @@ class TranscriptionSession:
                 if self._cancel.is_set()
                 else "stopped"
             )
+            if self.diagnostics:
+                self.diagnostics.close(
+                    self.state,
+                    recognition_error=self.error,
+                    input_dropped=self.worker.dropped if self.worker else 0,
+                )
 
     def clear(self):
         with self._result_lock:
@@ -152,6 +212,8 @@ class TranscriptionSession:
             self._first_id = self._next_id
 
     def _append(self, segment):
+        if self.diagnostics:
+            self.diagnostics.emit("result", segment=asdict(segment))
         with self._result_lock:
             if len(self._results) == self._results.maxlen:
                 self._evicted += 1
@@ -177,6 +239,9 @@ class TranscriptionSession:
             minimum = self._first_id + self._evicted
             evicted = self._evicted
         return dict(
+            recording_path=str(self.diagnostics.path) if self.diagnostics else None,
+            recording_error=self.diagnostics.error if self.diagnostics else None,
+            recording_dropped=self.diagnostics.dropped if self.diagnostics else 0,
             state=state,
             active=self.active,
             error=self.error,
@@ -191,11 +256,15 @@ class TranscriptionSession:
             ],
         )
 
-    def transcript(self, format):
+    def transcript(self, format, timestamps=False):
         with self._result_lock:
             results = [segment for _, segment in self._results]
         if format == "txt":
-            return "".join(f"{s.text}\n" for s in results)
+            return "".join(
+                (f"[{timestamp(s.start)} - {timestamp(s.end)}] " if timestamps else "")
+                + f"{s.text}\n"
+                for s in results
+            )
         if format == "json":
             return (
                 json.dumps([asdict(s) for s in results], indent=2, ensure_ascii=False)

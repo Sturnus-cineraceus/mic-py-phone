@@ -3,6 +3,7 @@
 import argparse
 from importlib import metadata
 import os
+import json
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -102,7 +103,16 @@ def audit_names(names, asr):
         str(path)
         for path in paths
         if set(path.parts)
-        & {"models", ".git", ".pymic_data", ".venv", "tests", "logs", "recordings"}
+        & {
+            "models",
+            ".git",
+            ".pymic_data",
+            ".venv",
+            "tests",
+            "logs",
+            "recordings",
+            "sessions",
+        }
         or path.name == "model.bin"
         or path.suffix
         in {
@@ -139,6 +149,18 @@ def build(mode, binary, notices, asr):
     name = "pymic" if mode == "onedir" else "pymic-portable"
     work = ROOT / "build" / "packaging"
     dist = ROOT / "dist"
+    work.mkdir(parents=True, exist_ok=True)
+    info = work / "build-info.json"
+    info.write_text(
+        json.dumps(
+            dict(
+                git_commit=subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip()
+            )
+        ),
+        encoding="utf-8",
+    )
     command = [
         sys.executable,
         "-m",
@@ -160,6 +182,8 @@ def build(mode, binary, notices, asr):
         f"{ROOT / 'web'}:web",
         "--add-data",
         f"{notices}:licenses",
+        "--add-data",
+        f"{info}:.",
         "--add-binary",
         f"{binary}:.",
         "--additional-hooks-dir",
