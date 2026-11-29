@@ -1,0 +1,23 @@
+import pytest
+
+from build_dist import audit_names
+
+
+def test_packaging_audits_both_model_types_and_required_runtime():
+    files = [
+        "_internal/ffmpeg.exe",
+        "web/index.html",
+        "licenses/FFmpeg-LICENSE.txt",
+        "licenses/THIRD-PARTY.txt",
+    ]
+    audit_names(files, asr=False)
+    with pytest.raises(RuntimeError, match="CTranslate2"):
+        audit_names(files, asr=True)
+    audit_names([*files, "ctranslate2/_ext.pyd"], asr=True)
+    for forbidden in (
+        "models/small/model.bin",
+        "faster_whisper/assets/silero.onnx",
+        "inputs/user.wav",
+    ):
+        with pytest.raises(RuntimeError, match=forbidden):
+            audit_names([*files, forbidden], asr=False)

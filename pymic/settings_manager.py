@@ -7,6 +7,7 @@ user data directory (e.g. %APPDATA%\\pymic on Windows) using appdirs.
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from pathlib import Path
 
@@ -87,8 +88,11 @@ class SettingsManager:
     """
 
     def __init__(self) -> None:
-        data_dir = user_data_dir(APP_NAME, APP_AUTHOR)
-        self._settings_path = Path(data_dir) / SETTINGS_FILENAME
+        self._settings_path = (
+            Path(sys.executable).resolve().parent / ".pymic_data" / SETTINGS_FILENAME
+            if getattr(sys, "frozen", False)
+            else Path(user_data_dir(APP_NAME, APP_AUTHOR)) / SETTINGS_FILENAME
+        )
 
     @property
     def settings_path(self) -> Path:
@@ -103,20 +107,23 @@ class SettingsManager:
         be parsed.
         """
         if not self._settings_path.exists():
-            return self.reset_defaults()
+            from copy import deepcopy
+
+            return deepcopy(DEFAULT_SETTINGS)
         try:
             with open(self._settings_path, encoding="utf-8") as fh:
                 data = json.load(fh)
             if not isinstance(data, dict):
-                return self.reset_defaults()
+                raise ValueError("settings must be an object")
             return data
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
+            from copy import deepcopy
             import logging
 
             logging.getLogger(__name__).exception(
-                "Failed to load settings, resetting to defaults"
+                "Failed to load settings; using defaults for this session"
             )
-            return self.reset_defaults()
+            return deepcopy(DEFAULT_SETTINGS)
 
     def save(self, settings: dict) -> None:
         """Write *settings* to disk as formatted JSON (indent=2).

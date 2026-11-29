@@ -1,114 +1,49 @@
-import os
-import sys
+"""Fetch and verify the Windows FFmpeg build used for local packaging."""
+
+import hashlib
+from pathlib import Path, PurePosixPath
 import shutil
-import zipfile
 import tempfile
 from urllib.request import urlopen
+from zipfile import ZipFile
 
-DEFAULT_WIN_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+
+SHA256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+URL = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
 
 
-def download_and_extract_ffmpeg(dest_dir: str, url: str = None):
-    """Download ffmpeg zip for the current platform and extract ffmpeg binary
-    into dest_dir/bin (creates directories as needed).
-
-    Returns path to the ffmpeg executable on success.
-    """
-    if url is None:
-        url = DEFAULT_WIN_URL
-
-    os.makedirs(dest_dir, exist_ok=True)
-    bin_dir = os.path.join(dest_dir, "bin")
-    os.makedirs(bin_dir, exist_ok=True)
-
-    # Download to temporary file with progress reporting
-    tmpfd, tmpname = tempfile.mkstemp(suffix=".zip")
-    os.close(tmpfd)
-    try:
-        print(f"Downloading ffmpeg from {url} ...")
-        with urlopen(url) as resp, open(tmpname, "wb") as out:
-            total = resp.getheader("Content-Length")
+def prepare_ffmpeg(root, archive=None):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    archive = Path(archive) if archive else root / "release-essentials.zip"
+    if not archive.is_file():
+        with tempfile.NamedTemporaryFile(
+            dir=root, suffix=".part", delete=False
+        ) as output:
+            temporary = Path(output.name)
             try:
-                total = int(total) if total is not None else None
-            except Exception:
-                total = None
+                with urlopen(URL, timeout=45) as response:
+                    shutil.copyfileobj(response, output)
+            except BaseException:
+                output.close()
+                temporary.unlink(missing_ok=True)
+                raise
+        temporary.replace(archive)
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != SHA256:
+            raise ValueError(f"FFmpeg archive SHA-256 mismatch: {archive}")
 
-            downloaded = 0
-            chunk_size = 64 * 1024
-            while True:
-                chunk = resp.read(chunk_size)
-                if not chunk:
-                    break
-                out.write(chunk)
-                downloaded += len(chunk)
-                if total:
-                    pct = downloaded / total * 100.0
-                    print(
-                        f"\rDownloaded {downloaded / 1024 / 1024:.2f} MB / {total / 1024 / 1024:.2f} MB ({pct:5.1f}%)",
-                        end="",
-                    )
-                else:
-                    print(f"\rDownloaded {downloaded / 1024 / 1024:.2f} MB", end="")
-            print("\nDownload complete, extracting...")
-        with zipfile.ZipFile(tmpname, "r") as z:
-            # Find ffmpeg.exe or ffmpeg in archive and extract
-            candidates = [
-                n
-                for n in z.namelist()
-                if n.lower().endswith("ffmpeg.exe") or n.endswith("/ffmpeg")
-            ]
-            if not candidates:
-                # fallback: extract all and search
-                z.extractall(dest_dir)
-            else:
-                # extract only directories containing candidates to preserve relative layout
-                for cand in candidates:
-                    # extract the file
-                    target_name = os.path.basename(cand)
-                    out_path = os.path.join(bin_dir, target_name)
-                    with z.open(cand) as src, open(out_path, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    # ensure executable bit on non-windows
-                    try:
-                        os.chmod(out_path, 0o755)
-                    except Exception:
-                        pass
-
-        # If extraction didn't place ffmpeg in bin, try to locate in dest_dir
-        ffpath = None
-        for root, dirs, files in os.walk(dest_dir):
-            for f in files:
-                if f.lower().startswith("ffmpeg"):
-                    candidate = os.path.join(root, f)
-                    # prefer exe on windows
-                    if sys.platform.startswith("win") and f.lower().endswith(".exe"):
-                        ffpath = candidate
-                        break
-                    if ffpath is None:
-                        ffpath = candidate
-            if ffpath:
-                break
-
-        if ffpath is None:
-            raise RuntimeError("ffmpeg binary not found inside downloaded archive")
-
-        # copy to bin_dir if not already there
-        final = os.path.join(bin_dir, os.path.basename(ffpath))
-        if os.path.abspath(ffpath) != os.path.abspath(final):
-            shutil.copy2(ffpath, final)
-            try:
-                os.chmod(final, 0o755)
-            except Exception:
-                pass
-
-        return os.path.abspath(final)
-    finally:
-        try:
-            os.remove(tmpname)
-        except Exception:
-            pass
-
-
-if __name__ == "__main__":
-    out = download_and_extract_ffmpeg("build/ffmpeg")
-    print("ffmpeg extracted to", out)
+    binary = root / "bin" / "ffmpeg.exe"
+    notice = root / "FFmpeg-LICENSE.txt"
+    binary.parent.mkdir(exist_ok=True)
+    with ZipFile(archive) as zipped:
+        names = {
+            PurePosixPath(name).name: name
+            for name in zipped.namelist()
+            if not name.endswith("/")
+        }
+        release = PurePosixPath(names["ffmpeg.exe"]).parts[0]
+        for name, path in [("ffmpeg.exe", binary), ("LICENSE", notice)]:
+            with zipped.open(names[name]) as source, path.open("wb") as target:
+                shutil.copyfileobj(source, target)
+    return binary, notice, release

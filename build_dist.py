@@ -1,69 +1,198 @@
-"""Build script: download ffmpeg and run PyInstaller to include it in the build.
+"""Build and audit portable Windows distributions with PyInstaller."""
 
-Usage: python build_dist.py
-
-This script downloads ffmpeg into build/ffmpeg/bin and then runs PyInstaller
-with --add-binary to include the ffmpeg executable into the distributed folder.
-"""
-
+import argparse
+from importlib import metadata
 import os
-import sys
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
-from pathlib import Path
+import sys
 
-from build_tools.fetch_ffmpeg import download_and_extract_ffmpeg
+from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
 
 
-def find_pyinstaller():
-    return shutil.which("pyinstaller")
+ROOT = Path(__file__).resolve().parent
+ASR_PACKAGES = (
+    "faster-whisper",
+    "ctranslate2",
+    "av",
+    "onnxruntime",
+    "tokenizers",
+    "huggingface-hub",
+    "hf-xet",
+    "filelock",
+    "fsspec",
+    "httpx",
+    "httpcore",
+    "anyio",
+    "certifi",
+    "h11",
+    "idna",
+    "tqdm",
+    "PyYAML",
+    "protobuf",
+    "flatbuffers",
+    "packaging",
+    "typing-extensions",
+)
+APP_PACKAGES = (
+    "pywebview",
+    "pystray",
+    "Pillow",
+    "six",
+    "pythonnet",
+    "clr-loader",
+    "bottle",
+    "proxy_tools",
+    "sounddevice",
+    "cffi",
+    "pycparser",
+    "numpy",
+    "scipy",
+    "pedalboard",
+    "webrtcvad-wheels",
+    "appdirs",
+    "pyinstaller",
+)
+
+
+def collect_notices(destination, ffmpeg, release, asr):
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "LICENSE", destination / "pymic-LICENSE.txt")
+    shutil.copy2(ffmpeg, destination / ffmpeg.name)
+    rows = [
+        f"FFmpeg: {release}",
+        f"Archive: {URL}",
+        f"Archive SHA-256: {SHA256}",
+        "Build and source references: https://www.gyan.dev/ffmpeg/builds/",
+        "FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/74e4393595",
+        "FFmpeg license and redistribution terms: https://ffmpeg.org/legal.html",
+        "",
+        "Python distributions and license identifiers (see accompanying notices):",
+    ]
+    for name in (*APP_PACKAGES, *(ASR_PACKAGES if asr else ())):
+        try:
+            package = metadata.distribution(name)
+        except metadata.PackageNotFoundError:
+            continue
+        license_name = (
+            package.metadata.get("License-Expression")
+            or package.metadata.get("License")
+            or ""
+        )
+        license_name = (license_name.splitlines() or [""])[0]
+        rows.append(f"{name} {package.version} {license_name}")
+        for file in package.files or ():
+            if ".dist-info" not in file.parts[0] or not any(
+                part.lower() == "licenses"
+                or part.lower().startswith(("license", "copying", "notice"))
+                for part in file.parts[1:]
+            ):
+                continue
+            target = destination / name / Path(*file.parts[1:])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(package.locate_file(file), target)
+    (destination / "THIRD-PARTY.txt").write_text(
+        "\n".join(rows) + "\n", encoding="utf-8"
+    )
+
+
+def audit_names(names, asr):
+    paths = [PurePosixPath(str(name).replace("\\", "/").lower()) for name in names]
+    forbidden = [
+        str(path)
+        for path in paths
+        if set(path.parts)
+        & {"models", ".git", ".pymic_data", ".venv", "tests", "logs", "recordings"}
+        or path.name == "model.bin"
+        or path.suffix in {".wav", ".onnx", ".safetensors", ".gguf", ".ckpt", ".part"}
+    ]
+    required = {"ffmpeg.exe", "index.html", "ffmpeg-license.txt", "third-party.txt"}
+    missing = required - {path.name for path in paths}
+    if asr and not any(
+        "ctranslate2" in path.parts and path.suffix == ".pyd" for path in paths
+    ):
+        missing.add("CTranslate2 binary extension")
+    if forbidden or missing:
+        raise RuntimeError(
+            f"Distribution audit failed. Unexpected: {forbidden}, missing: {sorted(missing)}"
+        )
+
+
+def build(mode, binary, notices, asr):
+    from PyInstaller.archive.readers import CArchiveReader
+
+    name = "pymic" if mode == "onedir" else "pymic-portable"
+    work = ROOT / "build" / "packaging"
+    dist = ROOT / "dist"
+    command = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--noupx",
+        "--windowed",
+        f"--{mode}",
+        "--name",
+        name,
+        "--specpath",
+        str(work / "specs"),
+        "--workpath",
+        str(work / "work"),
+        "--distpath",
+        str(dist),
+        "--add-data",
+        f"{ROOT / 'web'}:web",
+        "--add-data",
+        f"{notices}:licenses",
+        "--add-binary",
+        f"{binary}:.",
+        "--additional-hooks-dir",
+        str(ROOT / "build_tools" / "pyinstaller_hooks"),
+        "--exclude-module",
+        "pytest",
+    ]
+    if asr:
+        command += ["--collect-binaries", "ctranslate2"]
+    else:
+        command += ["--exclude-module", "faster_whisper"]
+    command.append(str(ROOT / "main.py"))
+    env = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache"))
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    folder = dist / name
+    exe = (folder if mode == "onedir" else dist) / f"{name}.exe"
+    archive = CArchiveReader(str(exe))
+    names = list(archive.toc)
+    if mode == "onedir":
+        names += [
+            path.relative_to(folder) for path in folder.rglob("*") if path.is_file()
+        ]
+    audit_names(names, asr)
+    print(f"Audited {len(names)} entries: {exe}", flush=True)
 
 
 def main():
-    # ensure running from repo root
-    repo_root = Path(__file__).parent
-    os.chdir(repo_root)
-
-    print("Ensuring ffmpeg is available...")
-    ffpath = download_and_extract_ffmpeg(str(repo_root / "build" / "ffmpeg"))
-    print("ffmpeg at", ffpath)
-
-    pyinstaller = find_pyinstaller()
-    if not pyinstaller:
-        print(
-            "pyinstaller not found on PATH. Activate your venv or install PyInstaller."
-        )
-        sys.exit(1)
-
-    # PyInstaller add-binary sep differs between platforms
-    sep = ";" if os.name == "nt" else ":"
-    add_binary = f"{ffpath}{sep}."
-
-    # include web directory as data (same as original spec)
-    add_data = f"web{sep}web"
-
-    cmd = [
-        pyinstaller,
-        "--noconfirm",
-        "--clean",
-        "--name",
-        "main",
-        "--add-binary",
-        add_binary,
-        "--add-data",
-        add_data,
-        "--additional-hooks-dir",
-        str(repo_root / "build_tools" / "pyinstaller_hooks"),
-        "main.py",
-    ]
-
-    print("Running:", " ".join(cmd))
-    proc = subprocess.run(cmd)
-    if proc.returncode != 0:
-        print("PyInstaller failed with exit", proc.returncode)
-        sys.exit(proc.returncode)
-
-    print("Build complete. Check the dist/ directory.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("onedir", "onefile", "both"), default="both")
+    parser.add_argument("--ffmpeg-archive", type=Path)
+    parser.add_argument("--without-asr", action="store_true")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("Windows build requires Windows")
+    asr = not args.without_asr
+    if asr:
+        try:
+            metadata.version("faster-whisper")
+        except metadata.PackageNotFoundError:
+            parser.error("Install requirements-asr.txt or use --without-asr")
+    binary, ffmpeg, release = prepare_ffmpeg(
+        ROOT / "build" / "ffmpeg", args.ffmpeg_archive
+    )
+    notices = ROOT / "build" / "packaging" / ("notices-asr" if asr else "notices-core")
+    collect_notices(notices, ffmpeg, release, asr)
+    for mode in ("onedir", "onefile") if args.mode == "both" else (args.mode,):
+        build(mode, binary, notices, asr)
 
 
 if __name__ == "__main__":
