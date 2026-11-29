@@ -3,6 +3,7 @@
   async function startRecording(){
     try{
       const dlg = await window.pywebview.api.open_save_file_dialog();
+      if (dlg?.error) throw Error(dlg.error);
       if(!dlg || dlg.path === null || typeof dlg.path === 'undefined'){
         window.showToast && window.showToast('保存がキャンセルされました。');
         return;

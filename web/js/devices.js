@@ -1,13 +1,15 @@
 // loadAudioDevices and scheduleLoadAudioDevices
 (function(){
-  async function loadAudioDevices(){
+  async function loadAudioDevices(refresh = false){
     window.showToast && window.showToast('デバイス取得中...');
     try{
-      const resp = await window.pywebview.api.get_audio_devices();
+      const api = window.pywebview.api;
+      const resp = await (refresh === true ? api.refresh_audio_devices() : api.get_audio_devices());
       if(resp.error){ window.showToast && window.showToast('エラー: ' + resp.error, 'error'); return; }
       const devices = resp.devices || [];
       const hostapis = resp.hostapis || [];
       const defaultDev = resp.default_device;
+      const selection = await window.pywebview.api.get_selected_devices();
       if(devices.length === 0){ window.showToast && window.showToast('デバイスが見つかりません。', 'error'); return; }
 
       const inputSelect = document.getElementById('inputSelect');
@@ -32,8 +34,8 @@
       });
 
       if(Array.isArray(defaultDev)){
-        const inIdx = defaultDev[0];
-        const outIdx = defaultDev[1];
+        const inIdx = selection.input ?? defaultDev[0];
+        const outIdx = selection.output ?? defaultDev[1];
         if(inIdx !== null && inIdx !== undefined){ const opt = inputSelect.querySelector(`option[value="${inIdx}"]`); if(opt) opt.selected = true; }
         if(outIdx !== null && outIdx !== undefined){ const opt2 = outputSelect.querySelector(`option[value="${outIdx}"]`); if(opt2) opt2.selected = true; }
       }

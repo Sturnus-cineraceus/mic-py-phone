@@ -17,11 +17,11 @@
   let busy = false;
   let requestVersion = 0;
 
-  function switchView(transcription) {
-    byId('audioView').hidden = transcription;
-    byId('transcriptView').hidden = !transcription;
-    byId('audioViewButton').setAttribute('aria-pressed', String(!transcription));
-    byId('transcriptViewButton').setAttribute('aria-pressed', String(transcription));
+  function switchView(view) {
+    for (const id of ['audioView', 'transcriptView', 'desktopView']) {
+      byId(id).hidden = id !== view;
+      byId(id + 'Button').setAttribute('aria-pressed', String(id === view));
+    }
   }
 
   async function call(action, data = {}) {
@@ -195,17 +195,30 @@
     }
   }
 
-  byId('audioViewButton').addEventListener('click', () => switchView(false));
-  byId('transcriptViewButton').addEventListener('click', () => { switchView(true); update(); });
+  byId('audioViewButton').addEventListener('click', () => switchView('audioView'));
+  byId('transcriptViewButton').addEventListener('click', () => { switchView('transcriptView'); update(); });
+  byId('desktopViewButton').addEventListener('click', () => switchView('desktopView'));
+  const settings = () => ({
+    source: control('Source').value, model: control('Model').value,
+    language: control('Language').value, device: control('Device').value,
+  });
   control('Source').addEventListener('change', () => {
     control('WavRow').hidden = control('Source').value !== 'wav';
   });
+  for (const name of ['Source', 'Model', 'Language', 'Device']) {
+    control(name).addEventListener('change', async () => {
+      if (!initialized) return;
+      try {
+        await call('configure', settings());
+        commandError = '';
+      } catch (error) {
+        commandError = error.message;
+      }
+    });
+  }
   enabled.addEventListener('change', () => {
     if (enabled.checked) {
-      command('start', {
-        source: control('Source').value, model: control('Model').value,
-        language: control('Language').value, device: control('Device').value,
-      }, resetResults);
+      command('start', settings(), resetResults);
     } else {
       command('stop');
     }

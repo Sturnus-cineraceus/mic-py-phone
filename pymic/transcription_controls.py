@@ -28,6 +28,7 @@ class TranscriptionControls:
         self.session = session or TranscriptionSession()
         self.lock = threading.RLock()
         self.wav = None
+        self.source_kind = "mic"
         self.closed = False
         self.preference_error = None
         try:
@@ -106,7 +107,7 @@ class TranscriptionControls:
         manager.local_model(model)
         return lambda: manager.verify_catalog(model)
 
-    def start(self, api, data):
+    def configure_session(self, data):
         model = data.get("model")
         language = data.get("language")
         device = data.get("device")
@@ -116,12 +117,22 @@ class TranscriptionControls:
             or device not in ("cpu", "cuda")
         ):
             raise ValueError("文字起こし設定を確認してください")
-        self._configure(model=model, language=language, device=device)
-        if data.get("source") == "wav":
+        source = data.get("source")
+        if source not in ("mic", "wav"):
+            raise ValueError("入力ソースを選択してください")
+        if self.session.active:
+            raise ValueError("設定を変更するには文字起こしを停止してください")
+        if (model, language, device) != (self.model, self.language, self.device):
+            self._configure(model=model, language=language, device=device)
+        self.source_kind = source
+
+    def start(self, api, data):
+        self.configure_session(data)
+        if self.source_kind == "wav":
             if self.wav is None:
                 raise ValueError("WAV ファイルを選択してください")
             source = AudioFileSource(self.wav)
-        elif data.get("source") == "mic":
+        else:
             bypass = api._bypass_controller
             if bypass is not None and bypass.is_running():
                 source = MicrophoneSource(api.selected_input, bypass=bypass)
@@ -133,13 +144,11 @@ class TranscriptionControls:
                 if index is None or index < 0:
                     raise ValueError("音声画面でマイクを選択してください")
                 source = MicrophoneSource(index)
-        else:
-            raise ValueError("入力ソースを選択してください")
         self.session.start(
             source,
             self._model_loader(),
-            None if language == "auto" else language,
-            device,
+            None if self.language == "auto" else self.language,
+            self.device,
             api._collect_settings(),
         )
 
@@ -168,6 +177,21 @@ class TranscriptionControls:
                 return self.status(data)
             if action == "start":
                 self.start(api, data)
+            elif action == "configure":
+                self.configure_session(data)
+            elif action == "toggle_desktop":
+                if self.session.active:
+                    self.session.stop()
+                else:
+                    self.start(
+                        api,
+                        dict(
+                            model=self.model,
+                            language=self.language,
+                            device=self.device,
+                            source=self.source_kind,
+                        ),
+                    )
             elif action in ("stop", "cancel"):
                 self.session.stop(cancel=action == "cancel")
             elif action == "clear":

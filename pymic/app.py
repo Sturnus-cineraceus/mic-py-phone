@@ -4,6 +4,8 @@ from logging.handlers import RotatingFileHandler
 import webview
 
 from .api import Api
+from .desktop import DesktopControls
+from .model_manager import application_directory
 
 
 def _configure_logging():
@@ -13,7 +15,7 @@ def _configure_logging():
         if root.handlers:
             return
         # ensure logs dir exists at repo root
-        logs_dir = Path(__file__).parent.parent / "logs"
+        logs_dir = application_directory() / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         log_file = logs_dir / "pymic.log"
 
@@ -48,10 +50,15 @@ def main():
     api._window = webview.create_window(
         "pymic", url, width=900, height=700, min_size=(520, 480), js_api=api
     )
+    desktop = api._desktop = DesktopControls(api, api._window)
+    api._window.events.closing += desktop.on_closing
     try:
-        webview.start()
+        webview.start(desktop.start)
     finally:
-        api._close()
+        try:
+            desktop.close()
+        finally:
+            api._close()
 
 
 if __name__ == "__main__":

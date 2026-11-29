@@ -2,6 +2,7 @@ import math
 import importlib
 import traceback
 import logging
+import threading
 
 # numpy usage moved to pipeline/recorder/bypass_controller; avoid importing here
 
@@ -70,6 +71,8 @@ class Api:
         self.dehiss_strength = 0.65
         self._transcription = TranscriptionControls()
         self._window = None
+        self._desktop = None
+        self._record_lock = threading.RLock()
         # Settings persistence
         self._settings_manager = SettingsManager()
         self._presets = PresetManager(self._settings_manager.settings_path)
@@ -80,12 +83,9 @@ class Api:
         # injected pipeline instance (BypassPipeline)
         self._pipeline = None
         # bypass controller handles stream and pipeline lifecycle
-        try:
-            self._bypass_controller = BypassController(
-                self._sink_mgr, self._collect_settings
-            )
-        except Exception:
-            self._bypass_controller = None
+        self._bypass_controller = BypassController(
+            self._sink_mgr, self._collect_settings
+        )
 
     # Settings persistence API (called from JavaScript)
 
@@ -106,6 +106,7 @@ class Api:
         try:
             settings = self._settings_manager.load()
             self._apply_settings(settings)
+            self._maybe_apply_pipeline_settings()
             return {"ok": True, "settings": settings}
         except Exception as e:
             return {"error": str(e)}
@@ -115,6 +116,7 @@ class Api:
         try:
             defaults = self._settings_manager.reset_defaults()
             self._apply_settings(defaults)
+            self._maybe_apply_pipeline_settings()
             return {"ok": True, "settings": defaults}
         except Exception as e:
             return {"error": str(e)}
@@ -335,11 +337,78 @@ class Api:
 
     def get_audio_devices(self):
         self._logger.info("API: get_audio_devices called")
-        return audio_device.get_audio_devices()
+        with self._transcription.lock:
+            return audio_device.get_audio_devices()
+
+    def refresh_audio_devices(self):
+        with self._transcription.lock, self._record_lock:
+            session = self._transcription.session
+            if (
+                self.is_running()["running"]
+                or self._recorder.is_recording()
+                or session.active
+                and isinstance(session.source, MicrophoneSource)
+            ):
+                return {
+                    "error": "バイパス、録音、マイク文字起こしを停止してから再取得してください"
+                }
+            devices = []
+            for selected in (self.selected_input, self.selected_output):
+                try:
+                    devices.append(
+                        audio_device.query_device(selected)["name"]
+                        if selected is not None
+                        else None
+                    )
+                except Exception:
+                    devices.append(None)
+            try:
+                audio_device.refresh_devices()
+            except Exception as exc:
+                self._logger.exception("Could not refresh PortAudio devices")
+                return {"error": str(exc)}
+            response = audio_device.get_audio_devices()
+            for attribute, name, direction in zip(
+                ("selected_input", "selected_output"), devices, ("input", "output")
+            ):
+                candidates = [
+                    item["index"]
+                    for item in response.get("devices", [])
+                    if item["name"] == name and item.get(f"max_{direction}_channels", 0)
+                ]
+                previous = getattr(self, attribute)
+                setattr(
+                    self,
+                    attribute,
+                    previous
+                    if previous in candidates
+                    else candidates[0]
+                    if len(candidates) == 1
+                    else None,
+                )
+            return response
+
+    def get_audio_diagnostics(self):
+        return self._bypass_controller.metrics.snapshot()
 
     # --- Recording / Save dialog API ---
     def open_save_file_dialog(self):
         try:
+            if self._window is not None:
+                from pathlib import Path
+                from webview import FileDialog
+
+                files = self._window.create_file_dialog(
+                    FileDialog.SAVE,
+                    save_filename="recording.wav",
+                    file_types=("WAV (*.wav)", "MP3 (*.mp3)"),
+                )
+                if not files:
+                    return {"path": None}
+                path = Path(files[0] if isinstance(files, (tuple, list)) else files)
+                if path.suffix.lower() not in (".wav", ".mp3"):
+                    path = path.with_name(path.name + ".wav")
+                return {"path": str(path)}
             # Use tkinter filedialog to show native save dialog
             import tkinter as tk
             from tkinter import filedialog
@@ -370,6 +439,12 @@ class Api:
             return {"error": str(e)}
 
     def start_record(self, target_path: str):
+        with self._record_lock:
+            if self._transcription.closed:
+                return {"error": "アプリを終了しています"}
+            return self._start_record(target_path)
+
+    def _start_record(self, target_path):
         """Begin recording from the selected input device and stream samples to
         a temporary WAV file in the same directory as `target_path`.
         The final MP3 will be produced when `stop_record` is called.
@@ -397,6 +472,10 @@ class Api:
             return {"error": str(e), "trace": traceback.format_exc()}
 
     def stop_record(self):
+        with self._record_lock:
+            return self._stop_record()
+
+    def _stop_record(self):
         """Stop recording and convert the temporary WAV to the final file."""
         try:
             had_record_stream = self._record_stream is not None
@@ -539,12 +618,65 @@ class Api:
         except Exception as exc:
             return {"error": str(exc) or "操作に失敗しました"}
 
+    def desktop(self, action="status", data=None):
+        try:
+            if action == "status":
+                return self._desktop.status() if self._desktop else self._activity()
+            if action == "mute":
+                return self._toggle_mute()
+            if action == "configure" and self._desktop:
+                self._desktop.configure(data)
+                return {"ok": True}
+            raise ValueError("未対応の操作です")
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"error": str(exc)}
+
+    def _toggle_mute(self):
+        with self._transcription.lock:
+            controller = self._bypass_controller
+            controller.muted = not controller.muted
+            return {"muted": controller.muted}
+
+    def _activity(self):
+        controller = self._bypass_controller
+        session = self._transcription.session
+        if controller.is_running():
+            with self._transcription.lock:
+                if not controller.check_stream():
+                    self.stop_bypass()
+        if self._recorder.is_recording():
+            with self._record_lock:
+                self._recorder.check_stream()
+        return dict(
+            running=self.is_running()["running"],
+            recording=self._recorder.is_recording(),
+            transcribing=session.active,
+            muted=controller.muted,
+            asr_error=session.error,
+            stream_error=controller.error,
+            **self._recorder.status(),
+        )
+
     def _close(self):
-        self._transcription.close()
-        if self.is_running()["running"]:
-            self.stop_bypass()
-        if self._recorder.is_recording() or self._record_stream is not None:
-            self.stop_record()
+        try:
+            self._transcription.close()
+        finally:
+            try:
+                if self.is_running()["running"]:
+                    self.stop_bypass()
+            finally:
+                with self._record_lock:
+                    try:
+                        if (
+                            self._recorder.is_recording()
+                            or self._record_stream is not None
+                        ):
+                            self.stop_record()
+                    finally:
+                        try:
+                            self._recorder.close()
+                        finally:
+                            self._sink_mgr.close()
 
     def preset(self, action, data=None):
         data = data or {}
@@ -601,6 +733,8 @@ class Api:
     def set_gain_db(self, db):
         try:
             dbf = float(db)
+            if not math.isfinite(dbf) or not -120.0 <= dbf <= 60.0:
+                raise ValueError("ゲインは −120〜60 dB の範囲で指定してください")
             self.volume = float(10.0 ** (dbf / 20.0))
             try:
                 self._maybe_apply_pipeline_settings()
@@ -895,6 +1029,8 @@ class Api:
 
     def start_bypass(self):
         with self._transcription.lock:
+            if self._transcription.closed:
+                return {"error": "アプリを終了しています"}
             session = self._transcription.session
             if session.active and isinstance(session.source, MicrophoneSource):
                 return {
@@ -903,40 +1039,16 @@ class Api:
             return self._start_bypass()
 
     def _start_bypass(self):
-        # Delegate to BypassController if available
         try:
-            # If devices not explicitly selected, try to use system defaults
-            try:
-                if self.selected_input is None or self.selected_output is None:
-                    try:
-                        default_dev = audio_device.get_default_device()
-                        if isinstance(default_dev, (list, tuple)):
-                            if self.selected_input is None and len(default_dev) > 0:
-                                self.selected_input = default_dev[0]
-                            if self.selected_output is None and len(default_dev) > 1:
-                                self.selected_output = default_dev[1]
-                    except Exception:
-                        pass
-
-            except Exception:
-                pass
-
-            self._logger.info(
-                "API: start_bypass input=%s output=%s",
-                str(self.selected_input),
-                str(self.selected_output),
-            )
-            bypass_controller = getattr(self, "_bypass_controller", None)
-            if bypass_controller is not None:
-                return bypass_controller.start(
-                    self.selected_input, self.selected_output
-                )
-        except Exception:
-            pass
-        # fallback: original checks (kept minimal)
-        if not audio_device.is_available():
-            return {"error": "sounddevice not available"}
-        return {"error": "unable to start bypass"}
+            defaults = audio_device.get_default_device() or []
+            selected = [self.selected_input, self.selected_output]
+            for index, default in enumerate(defaults[:2]):
+                if selected[index] is None:
+                    selected[index] = default
+            return self._bypass_controller.start(*selected)
+        except Exception as exc:
+            self._logger.exception("Could not select bypass devices")
+            return {"error": str(exc)}
 
     def stop_bypass(self):
         with self._transcription.lock:
@@ -954,6 +1066,7 @@ class Api:
             bypass_controller = getattr(self, "_bypass_controller", None)
             if bypass_controller is not None:
                 return bypass_controller.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            self._logger.exception("Could not stop bypass")
+            return {"error": str(exc)}
         return {"error": "not running"}

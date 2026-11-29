@@ -3,14 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>マイク・パイ・フォン — 文字起こしツール</title>
+  <title>マイク・パイ・フォン</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="site-header">
     <div class="site-brand">
       <h1>マイク・パイ・フォン</h1>
-      <p class="site-subtitle">文字起こしツール</p>
     </div>
   </header>
 
@@ -18,7 +17,9 @@
     <nav class="view-switch" aria-label="画面切り替え">
       <button id="audioViewButton" type="button" aria-pressed="true">音声</button>
       <button id="transcriptViewButton" type="button" aria-pressed="false">文字起こし</button>
+      <button id="desktopViewButton" type="button" aria-pressed="false">常駐・ホットキー</button>
     </nav>
+    <p id="activitySummary" class="activity-summary" role="status" hidden></p>
     <section id="audioView" class="card">
       <h2>マイクの加工・録音</h2>
       <div class="device-selects">
@@ -26,25 +27,26 @@
         <label class="device-label">スピーカー（出力）: <select class="device-select primary-select" id="outputSelect"></select></label>
       </div>
 
-      <!-- 自動取得に移行したためボタンを削除しました -->
-      <div style="margin-top:12px; display:flex; align-items:center; gap:12px">
+      <button id="refreshDevices" type="button">デバイスを再取得</button>
+      <div class="audio-actions">
         <button id="startBtn" class="icon-btn" title="バイパスを開始" aria-label="バイパスを開始">
           <span class="material-icons" aria-hidden="true">▶</span>
         </button>
         <button id="stopBtn" class="icon-btn" title="バイパスを停止" aria-label="バイパスを停止" disabled>
           <span class="material-icons" aria-hidden="true">■</span>
         </button>
-        <div id="bypassStatus" class="message" style="display:inline-block; margin-left:12px">ステータス: 停止中</div>
+        <button id="monitorMute" type="button" aria-pressed="false" hidden>モニター消音</button>
+        <span id="bypassStatus" class="message">バイパス停止中</span>
       </div>
 
-      <div style="margin-top:12px; border-top:1px dashed #ddd; padding-top:8px; display:flex; align-items:center; gap:12px;">
+      <div class="audio-actions">
         <button id="recBtn" class="icon-btn" title="録音を開始" aria-label="録音を開始">
           <span class="material-icons" aria-hidden="true">●</span>
         </button>
         <button id="recStopBtn" class="icon-btn" title="録音を停止" aria-label="録音を停止" disabled>
           <span class="material-icons" aria-hidden="true">■</span>
         </button>
-        <div id="recordStatus" class="message" style="display:inline-block; margin-left:12px">録音: 停止中</div>
+        <span id="recordStatus" class="message">録音停止中</span>
       </div>
 
       <div style="margin-top:10px;">
@@ -142,6 +144,12 @@
         </div>
         </div>
       </div>
+      <p id="audioRuntimeError" class="runtime-error" role="alert" hidden></p>
+      <details id="audioDiagnostics">
+        <summary>ストリーム診断</summary>
+        <p id="diagnosticTimes"></p>
+        <p id="diagnosticBuffers"></p>
+      </details>
     </section>
     <section id="transcriptView" class="card transcript" hidden>
       <h2>文字起こし</h2>
@@ -151,7 +159,9 @@
           <option value="mic">音声画面のマイク</option><option value="wav">WAV ファイル</option>
         </select></label>
         <label>モデル<select id="asrModel">
-          <option value="small">Whisper small</option><option value="base">Whisper base</option>
+          <option value="small">Whisper small（標準）</option>
+          <option value="base">Whisper base（軽量）</option>
+          <option value="large-v3-turbo">Whisper large-v3-turbo（高精度）</option>
           <option value="external">指定した既存モデル</option>
         </select></label>
         <label>認識言語<select id="asrLanguage">
@@ -201,6 +211,20 @@
       <p id="asrEmpty" class="asr-empty">認識結果はここに表示されます。</p>
       <ol id="asrResults" aria-label="タイムスタンプ付き認識結果" tabindex="0" hidden></ol>
     </section>
+    <section id="desktopView" class="card" hidden>
+      <h2>常駐・ホットキー</h2>
+      <p id="desktopError" class="runtime-error" role="status" hidden></p>
+      <form id="desktopForm">
+        <fieldset id="desktopFields" disabled>
+          <label><input id="closeToTray" type="checkbox"> 閉じるときに通知領域へ格納</label>
+          <p>通知領域の pymic メニューから終了できます。</p>
+          <h3>ホットキー</h3>
+          <p>Ctrl+Alt+M のように入力します。空欄の操作は無効になります。</p>
+          <div id="hotkeyFields" class="hotkey-fields"></div>
+          <button type="submit">デスクトップ設定を保存</button>
+        </fieldset>
+      </form>
+    </section>
   </main>
 
   <!-- Toast notifications (ARIA live region) -->
@@ -223,5 +247,6 @@
   <script src="script.js"></script>
   <script src="js/transcription.js"></script>
   <script src="js/presets.js"></script>
+  <script src="js/desktop.js"></script>
 </body>
 </html>

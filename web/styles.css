@@ -17,18 +17,20 @@ body{
   display:flex;
   justify-content:space-between;
   align-items:center;
-  padding:18px 28px;
+  padding:12px 20px;
   background:linear-gradient(90deg, #2563eb22, transparent);
 }
 
-/* Branding title and subtitle in header */
 .site-header .site-brand h1{ margin:0; font-size:1.25rem; font-weight:700 }
-.site-header .site-subtitle{ margin:0; font-size:0.95rem; color:var(--accent) }
-.container{max-width:900px;margin:36px auto;padding:0 20px}
+.container{max-width:900px;margin:16px auto;padding:0 16px}
 .card{background:var(--card);padding:20px;border-radius:12px;box-shadow:0 6px 18px rgba(16,24,40,0.08)}
+.card > h2{font-size:1.3rem;margin:0 0 1rem}
 .controls{margin-top:12px}
 button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
 .message{margin-top:12px;padding:10px;background:#f3f4f6;border-radius:8px}
+.audio-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
+.audio-actions .message{margin:0}
+#refreshDevices{margin-top:8px}
 
 /* Icon-style circular buttons for pictograms */
 .icon-btn{display:inline-flex;align-items:center;justify-content:center; width:44px; height:44px; padding:0;border-radius:10px; background:var(--accent); color:#fff; border:0; cursor:pointer}
@@ -182,4 +184,45 @@ button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radi
 #asrResults time { font-size: .82em; font-variant-numeric: tabular-nums; color: #536476; }
 @media (max-width: 560px) {
   #asrResults li { grid-template-columns: minmax(0, 1fr); }
+}
+
+.activity-summary {
+  padding: .55rem .8rem;
+  margin: 0 0 .75rem;
+  background: #e7f3f4;
+  color: #164d52;
+  border-radius: .35rem;
+}
+
+.hotkey-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  margin: 0 0 1rem;
+}
+
+.hotkey-fields label, .hotkey-fields small {
+  display: block;
+}
+
+.hotkey-fields input { padding:.35rem .45rem; }
+#desktopFields { margin:0; padding:0; border:0; min-inline-size:0; }
+#desktopFields p { margin:.45rem 0 .8rem; }
+#desktopFields h3 { font-size:1rem; margin:1rem 0 .3rem; }
+
+.hotkey-fields input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: .25rem;
+}
+
+.hotkey-fields small, .runtime-error {
+  color: #a32238;
+  overflow-wrap: anywhere;
+}
+
+#monitorMute[aria-pressed="true"] {
+  background: #164d52;
+  color: white;
 }
