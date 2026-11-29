@@ -40,6 +40,7 @@
             st.textContent = '録音: 停止中';
           }
         }
+        if(resp.warning){ window.showToast && window.showToast('録音に欠落があります: ' + resp.warning, 'error'); }
         if(resp.converting){
           window.showToast && window.showToast('録音ファイルを変換しています。処理が完了したら出力ファイルに保存されます。', 'info');
         } else {

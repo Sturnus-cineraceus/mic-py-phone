@@ -387,7 +387,7 @@ class Api:
                 samplerate,
                 channels,
             )
-            return self._recorder.start(target_path, samplerate, channels)
+            return self._recorder.start(target_path, samplerate, channels, device=self.selected_input)
         except Exception as e:
             return {"error": str(e), "trace": traceback.format_exc()}
 

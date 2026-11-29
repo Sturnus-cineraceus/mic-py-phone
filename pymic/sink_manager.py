@@ -1,140 +1,77 @@
-import threading
 import queue
+import threading
 import numpy as np
 
 
 class SinkManager:
-    """Manage registered sinks: queueing, worker threads and dispatch.
-
-    This is a thin port of the sink-related logic previously embedded in
-    `pymic.api.Api` so that the Api class can delegate and stay smaller.
-    """
-
+    """Dispatch without waiting in the audio callback; drain on unregister."""
     def __init__(self):
         self._sinks = {}
         self._sinks_lock = threading.Lock()
         self._next_sink_id = 1
 
-    def register(self, sink_callable, *, policy: str = "drop", maxsize: int = 16):
-        try:
-            with self._sinks_lock:
-                sid = self._next_sink_id
-                self._next_sink_id += 1
-                q = queue.Queue(maxsize=maxsize)
-                stop_ev = threading.Event()
-                metrics = {"dropped": 0, "processed": 0}
-
-                def _worker():
-                    # worker consumes queued frames and calls sink
-                    while not stop_ev.is_set():
-                        try:
-                            item = q.get()
-                            if item is None:
-                                break
-                            try:
-                                # support object-style sinks with `consume` or plain callables
-                                if hasattr(sink_callable, "consume"):
-                                    sink_callable.consume(item, meta={})
-                                else:
-                                    sink_callable(item)
-                                metrics["processed"] += 1
-                            except Exception:
-                                # swallow to avoid crashing worker
-                                pass
-                        except Exception:
-                            continue
-
-                th = threading.Thread(target=_worker, daemon=True)
-                th.start()
-                self._sinks[sid] = {
-                    "fn": sink_callable,
-                    "queue": q,
-                    "thread": th,
-                    "stop": stop_ev,
-                    "policy": policy,
-                    "metrics": metrics,
-                }
-            return {"ok": True, "id": sid}
-        except Exception as e:
-            return {"error": str(e)}
+    def register(self, sink_callable, *, policy='drop', maxsize=16, broadcast=True):
+        if policy not in ('drop', 'block'):
+            return {'error': 'unknown queue policy'}
+        q = queue.Queue(maxsize=maxsize)
+        metrics = {'dropped': 0, 'processed': 0, 'errors': 0}
+        def worker():
+            while True:
+                item = q.get()
+                try:
+                    if item is None:
+                        return
+                    if hasattr(sink_callable, 'consume'):
+                        sink_callable.consume(item, meta={})
+                    else:
+                        sink_callable(item)
+                    metrics['processed'] += 1
+                except Exception:
+                    metrics['errors'] += 1
+                finally:
+                    q.task_done()
+        thread = threading.Thread(target=worker, daemon=True)
+        with self._sinks_lock:
+            sid = self._next_sink_id
+            self._next_sink_id += 1
+            self._sinks[sid] = {'queue': q, 'thread': thread, 'metrics': metrics, 'broadcast': broadcast}
+            thread.start()
+        return {'ok': True, 'id': sid}
 
     def unregister(self, sid):
+        # Removal and dispatch are serialized, so no frames can follow the sentinel.
+        with self._sinks_lock:
+            info = self._sinks.pop(sid, None)
+        if info is None:
+            return {'error': 'not found'}
+        q, thread = info['queue'], info['thread']
         try:
-            with self._sinks_lock:
-                info = self._sinks.pop(sid, None)
-            if info is not None:
-                try:
-                    info.get("stop").set()
-                except Exception:
-                    pass
-                try:
-                    q = info.get("queue")
-                    if q is not None:
-                        try:
-                            q.put_nowait(None)
-                        except Exception:
-                            try:
-                                q.put(None, block=False)
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
-                try:
-                    th = info.get("thread")
-                    if th is not None and th.is_alive():
-                        th.join(timeout=1.0)
-                except Exception:
-                    pass
-            return {"ok": True}
-        except Exception as e:
-            return {"error": str(e)}
+            q.put(None, timeout=5)
+        except queue.Full:
+            return {'error': 'sink queue did not drain', 'metrics': info['metrics']}
+        thread.join(timeout=5)
+        if thread.is_alive():
+            return {'error': 'sink worker did not stop', 'metrics': info['metrics']}
+        return {'ok': True, 'metrics': info['metrics']}
 
-    def dispatch(self, frames):
-        try:
-            if frames is None:
-                return
-            arr = np.asarray(frames, dtype=np.float32)
-            with self._sinks_lock:
-                sinks = list(self._sinks.items())
-            for sid, info in sinks:
+    def dispatch(self, frames, *, sid=None):
+        if frames is None:
+            return
+        arr = np.asarray(frames, dtype=np.float32)
+        with self._sinks_lock:
+            for sink_id, info in self._sinks.items():
+                if (sid is not None and sid != sink_id) or (sid is None and not info['broadcast']):
+                    continue
                 try:
-                    q = info.get("queue")
-                    if q is None:
-                        continue
-                    policy = info.get("policy", "drop")
-                    try:
-                        q.put_nowait(arr.copy())
-                    except queue.Full:
-                        # handle backpressure according to policy
-                        try:
-                            if policy == "block":
-                                q.put(arr.copy(), timeout=0.1)
-                                continue
-                        except Exception:
-                            pass
-                        # drop by default
-                        try:
-                            info.get("metrics")["dropped"] += 1
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                    info['queue'].put_nowait(arr.copy())
+                except queue.Full:
+                    info['metrics']['dropped'] += 1
 
     def has_sinks(self):
-        try:
-            with self._sinks_lock:
-                return bool(self._sinks)
-        except Exception:
-            return False
+        with self._sinks_lock:
+            return bool(self._sinks)
 
     def get_metrics(self, sid):
-        try:
-            with self._sinks_lock:
-                info = self._sinks.get(sid)
-            if not info:
-                return {"error": "not found"}
-            return {"metrics": info.get("metrics", {})}
-        except Exception as e:
-            return {"error": str(e)}
+        with self._sinks_lock:
+            info = self._sinks.get(sid)
+            return {'metrics': dict(info['metrics'])} if info else {'error': 'not found'}

@@ -39,30 +39,23 @@ class RecorderSink:
         self._closed = False
 
     def consume(self, frames, meta=None):
-        try:
-            if frames is None or self._closed:
-                return
-            arr = np.asarray(frames, dtype=np.float32)
-            if arr.size == 0:
-                return
-            arr = np.clip(arr, -1.0, 1.0)
-            int16 = (arr * 32767.0).astype(np.int16)
-            try:
-                self._wf.writeframes(int16.tobytes())
-            except Exception:
-                pass
-        except Exception:
-            pass
+        if frames is None or self._closed:
+            return
+        arr = np.asarray(frames, dtype=np.float32)
+        if arr.size:
+            int16 = (np.clip(arr, -1.0, 1.0) * 32767.0).astype(np.int16)
+            self._wf.writeframes(int16.tobytes())
 
     def stop(self):
         # close wav and start conversion thread
         try:
             if not self._closed:
-                try:
-                    self._wf.close()
-                except Exception:
-                    pass
+                self._wf.close()
                 self._closed = True
+
+            if self.target_path.lower().endswith(".wav"):
+                os.replace(self._tmp_path, self.target_path)
+                return {"ok": True, "path": self.target_path, "converting": False}
 
             def _convert_and_cleanup(tmp_path, out_path):
                 try:
@@ -85,10 +78,10 @@ class RecorderSink:
                             "ffmpeg conversion failed: %s",
                             proc.stderr.decode(errors="replace"),
                         )
-                    try:
+                    elif os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
                         os.remove(tmp_path)
-                    except Exception:
-                        pass
+                    else:
+                        logging.error("ffmpeg produced no output; WAV retained: %s", tmp_path)
                 except FileNotFoundError:
                     logging.error(
                         "ffmpeg not found on PATH; cannot convert %s", tmp_path
@@ -99,10 +92,10 @@ class RecorderSink:
             th = threading.Thread(
                 target=_convert_and_cleanup,
                 args=(self._tmp_path, self._out_path),
-                daemon=True,
+                daemon=False,
             )
             th.start()
-            return {"ok": True, "path": str(self._out_path), "converting": True}
+            return {"ok": True, "path": str(self._out_path), "wav_path": self._tmp_path, "converting": True}
         except Exception as e:
             return {"error": str(e)}
 
@@ -122,20 +115,18 @@ class Recorder:
     def is_recording(self):
         return self._sid is not None
 
-    def start(self, target_path: str, samplerate: int, channels: int):
+    def start(self, target_path: str, samplerate: int, channels: int, device=None):
         if self.is_recording():
             return {"error": "already recording"}
         if not target_path:
             return {"error": "no target path"}
         try:
             rs = RecorderSink(target_path, samplerate=samplerate, channels=channels)
-            resp = self.sink_mgr.register(rs)
+            resp = self.sink_mgr.register(rs, broadcast=False, maxsize=256)
             if resp.get("error") or not resp.get("id"):
-                try:
-                    rs.stop()
-                except Exception:
-                    pass
-                return {"error": "failed to register recorder sink"}
+                rs._wf.close()
+                rs._closed = True
+                return {"error": "failed to register recorder sink", "wav_path": rs._tmp_path}
             self._sid = resp.get("id")
             self._sink_obj = rs
             # create and start dedicated input stream that dispatches frames to sinks
@@ -155,23 +146,32 @@ class Recorder:
                         except Exception:
                             pass
                         try:
-                            self.sink_mgr.dispatch(arr)
+                            self.sink_mgr.dispatch(arr, sid=self._sid)
                         except Exception:
                             pass
                     except Exception:
                         pass
 
                 self._stream = audio_device.create_input_stream(
-                    device=None,
+                    device=device,
                     samplerate=samplerate,
                     channels=channels,
                     dtype="float32",
                     callback=_callback,
                 )
                 self._stream.start()
-            except Exception:
-                # stream creation failure should not prevent recorder registration
+            except Exception as exc:
+                if self._stream is not None:
+                    try:
+                        self._stream.close()
+                    except Exception:
+                        logging.exception("Failed to close input stream")
                 self._stream = None
+                self.sink_mgr.unregister(self._sid)
+                rs._wf.close()
+                rs._closed = True
+                self._sid = self._sink_obj = None
+                return {"error": f"failed to start input stream: {exc}", "wav_path": rs._tmp_path}
 
             logging.getLogger(__name__).info(
                 "Recorder started target=%s samplerate=%s channels=%s",
@@ -204,20 +204,15 @@ class Recorder:
             finally:
                 self._stream = None
 
-            sid = self._sid
-            sink_obj = self._sink_obj
-            try:
-                self.sink_mgr.unregister(sid)
-            except Exception:
-                pass
-            # after unregister, worker will have stopped; ensure sink closed and conversion started
-            try:
-                if sink_obj is not None:
-                    return sink_obj.stop()
-            except Exception:
-                pass
-            self._sid = None
-            self._sink_obj = None
-            return {"ok": True}
+            sid, sink_obj = self._sid, self._sink_obj
+            result = self.sink_mgr.unregister(sid)
+            if result.get("error"):
+                return result
+            self._sid = self._sink_obj = None
+            result_stop = sink_obj.stop()
+            result_stop["metrics"] = result.get("metrics", {})
+            if result_stop["metrics"].get("dropped") or result_stop["metrics"].get("errors"):
+                result_stop["warning"] = "recording frames were dropped or failed"
+            return result_stop
         except Exception as e:
             return {"error": str(e)}
