@@ -37,9 +37,9 @@ def test_failed_conversion_keeps_wav(tmp_path, monkeypatch):
     sink = RecorderSink(str(tmp_path / 'x.mp3'))
     sink.consume(np.ones((100, 1), np.float32) * .2)
     result = sink.stop()
-    # Conversion runs on a non-daemon thread; wait for the mocked job to finish.
-    time.sleep(.1)
-    assert (tmp_path / result['wav_path'].split('\\')[-1]).exists()
+    sink._conversion_thread.join(timeout=2)
+    assert not sink._conversion_thread.is_alive()
+    assert __import__('os').path.exists(result['wav_path'])
     with wave.open(result['wav_path'], 'rb') as wav:
         assert wav.getnframes() == 100
 
@@ -48,7 +48,28 @@ def test_wav_output_preserves_frames(tmp_path):
     path = tmp_path / 'x.wav'
     sink = RecorderSink(str(path))
     sink.consume(np.ones((123, 1), np.float32))
-    assert sink.stop()['path'] == str(path
-    )
+    assert sink.stop()['path'] == str(path)
     with wave.open(str(path), 'rb') as wav:
         assert wav.getnframes() == 123
+
+def test_recorder_end_to_end_uses_selected_device_and_drains(tmp_path, monkeypatch):
+    mgr = SinkManager()
+    recorder = Recorder(mgr)
+    seen = {}
+    class Stream:
+        def start(self):
+            for i in range(30):
+                seen['callback'](np.full((20, 1), .25, np.float32), 20, None, None)
+        def stop(self): pass
+        def close(self): pass
+    def create(**kwargs):
+        seen.update(kwargs)
+        return Stream()
+    monkeypatch.setattr('pymic.recorder.audio_device.create_input_stream', create)
+    path = tmp_path / 'test.wav'
+    assert recorder.start(str(path), 48000, 1, device=3)['ok']
+    result = recorder.stop()
+    assert seen['device'] == 3 and result['metrics']['dropped'] == 0
+    assert not recorder.is_recording()
+    with wave.open(str(path), 'rb') as wav:
+        assert wav.getnframes() == 600

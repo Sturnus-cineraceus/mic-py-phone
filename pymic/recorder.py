@@ -94,6 +94,7 @@ class RecorderSink:
                 args=(self._tmp_path, self._out_path),
                 daemon=False,
             )
+            self._conversion_thread = th
             th.start()
             return {"ok": True, "path": str(self._out_path), "wav_path": self._tmp_path, "converting": True}
         except Exception as e:

@@ -7,6 +7,7 @@ class SinkManager:
     """Dispatch without waiting in the audio callback; drain on unregister."""
     def __init__(self):
         self._sinks = {}
+        self._closing = {}
         self._sinks_lock = threading.Lock()
         self._next_sink_id = 1
 
@@ -42,16 +43,24 @@ class SinkManager:
         # Removal and dispatch are serialized, so no frames can follow the sentinel.
         with self._sinks_lock:
             info = self._sinks.pop(sid, None)
+            if info is not None:
+                self._closing[sid] = info
+            else:
+                info = self._closing.get(sid)
         if info is None:
             return {'error': 'not found'}
         q, thread = info['queue'], info['thread']
-        try:
-            q.put(None, timeout=5)
-        except queue.Full:
-            return {'error': 'sink queue did not drain', 'metrics': info['metrics']}
+        if not info.get('sentinel'):
+            try:
+                q.put(None, timeout=5)
+                info['sentinel'] = True
+            except queue.Full:
+                return {'error': 'sink queue did not drain', 'metrics': info['metrics']}
         thread.join(timeout=5)
         if thread.is_alive():
             return {'error': 'sink worker did not stop', 'metrics': info['metrics']}
+        with self._sinks_lock:
+            self._closing.pop(sid, None)
         return {'ok': True, 'metrics': info['metrics']}
 
     def dispatch(self, frames, *, sid=None):
