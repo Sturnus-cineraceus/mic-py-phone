@@ -1,6 +1,8 @@
 # pymic
 
-音声入力（マイク）を受けて文字起こしを行うアプリケーションです。UI は `pywebview` を利用しています。パッケージ構成で提供しており、`python -m pymic` での起動を推奨します。従来の互換性のため `python main.py` でも起動できます。
+pymic はマイクのリアルタイム加工と録音、マイクや WAV のローカル文字起こしができるデスクトップアプリです。
+UI は `pywebview` で表示します。
+`python -m pymic` または `python main.py` で起動できます。
 
 ---
 
@@ -49,13 +51,13 @@ pip install pyinstaller
 2. 単一ファイル（配布向け）
 
 ```powershell
-pyinstaller --onefile --noconsole --add-data "web;web" main.py
+pyinstaller --onefile --noconsole --add-data "web;web" --additional-hooks-dir build_tools/pyinstaller_hooks main.py
 ```
 
 3. ワンフォルダ（開発向け）
 
 ```powershell
-pyinstaller --onedir --noconsole --add-data "web;web" main.py
+pyinstaller --onedir --noconsole --add-data "web;web" --additional-hooks-dir build_tools/pyinstaller_hooks main.py
 ```
 
 注意点:
@@ -148,6 +150,41 @@ python -m pip install pedalboard
 
 問題があれば手順を調整しますので教えてください。
 
-### 文字起こしの開発状況
+## 文字起こし
 
-文字起こしは開発途中で、現在の画面からは利用できません。モデルのダウンロードや設定画面も未実装です。試作基盤と未完了項目は [詳細設計](docs/transcription-design.md) と [ロードマップ](docs/roadmap.md) を参照してください。
+ソースから実行する場合は、文字起こしを使う仮想環境に認識エンジンを追加します。
+
+```powershell
+python -m pip install faster-whisper==1.2.1
+python -m pymic
+```
+
+1. 「文字起こし」を開き、「モデル管理」から Whisper small をダウンロードします。軽量な base や導入済みの CTranslate2 モデルフォルダーも選択できます。
+2. 入力にマイクまたは PCM WAV を選びます。WAV の処理にはマイクやスピーカーが不要です。マイクは「音声」画面で選択します。
+3. 言語と演算デバイスを選び、文字起こしを ON にします。起動時は OFF で、初期言語は日本語です。NVIDIA GPU を選ぶには対応する CUDA と cuDNN が必要です。 [faster-whisper の GPU 要件](https://github.com/SYSTRAN/faster-whisper#gpu)
+4. 結果のコピー、または UTF-8 の TXT、SRT、JSON 保存ができます。OFF にすると受け付け済みの音声まで処理します。「認識を中止」は未確定の仕事を打ち切ります。
+
+モデルの標準保存先は実行ファイルと同じ階層の `models/` です。
+ソース実行時はリポジトリ直下となります。
+取得途中のファイルも選択した保存先の配下に置きます。
+モデルは明示操作で取得でき、取得後の音声認識はローカルで動作します。
+文字起こし入りの実行ファイルを作る場合は、ビルド環境に上記エンジンをインストールします。
+ダウンロード済みのモデルは配布物と別に管理します。
+
+バイパスが動作中なら、その処理後音声を文字起こしに使います。
+マイク専用入力からバイパスに移行するときは、文字起こしを停止してバイパスを開始し、文字起こしを再開します。
+新しい認識を開始すると前回の結果はクリアされます。
+画面には最新 200 件を時刻順に表示し、コピーと保存は直近 10,000 件分を対象にします。
+
+モデルの比較と検証結果は [文字起こしの詳細設計](docs/transcription-design.md#9-実装と検証結果) を参照してください。
+
+## 音声プリセット
+
+「音声」の「音声プリセット」から、現在の加工設定を名前付きで保存できます。
+既存のプリセットは適用、更新、名前の変更、複製、削除ができます。
+別の PC への移行には JSON の書き出しと読み込みを使います。
+
+プリセットにはマイクやスピーカーのデバイス番号、文字起こしのモデル設定は含まれません。
+既存の単一設定は「以前の設定」として表示されます。
+プリセットの保存先は従来の `settings.json` と同じフォルダーの `presets.json` です。
+直前の版を `presets.backup.json` に保持し、読み込みに失敗した際に復元を試みます。
