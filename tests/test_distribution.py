@@ -10,6 +10,9 @@ def test_packaging_audits_both_model_types_and_required_runtime():
     files = [
         "_internal/ffmpeg.exe",
         "web/index.html",
+        "web/subtitle/subtitle.html",
+        "web/subtitle/subtitle.css",
+        "web/subtitle/subtitle.js",
         "licenses/FFmpeg-LICENSE.txt",
         "licenses/pymic-LICENSE.txt",
         "licenses/THIRD-PARTY.txt",

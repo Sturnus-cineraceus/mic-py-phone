@@ -102,6 +102,7 @@ def create_stream(device, samplerate, channels, callback):
         options["extra_settings"] = (None, sd.WasapiSettings(auto_convert=True))
     return sd.Stream(
         **options,
+        latency="low",
         device=device,
         samplerate=samplerate,
         channels=channels,

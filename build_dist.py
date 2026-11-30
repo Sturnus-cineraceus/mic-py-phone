@@ -147,6 +147,9 @@ def audit_names(names, asr):
         "third-party.txt",
     }
     missing = required - {path.name for path in paths}
+    for asset in ("subtitle.html", "subtitle.css", "subtitle.js"):
+        if not any(path.parts[-3:] == ("web", "subtitle", asset) for path in paths):
+            missing.add(asset)
     if asr and not any(
         "ctranslate2" in path.parts and path.suffix == ".pyd" for path in paths
     ):

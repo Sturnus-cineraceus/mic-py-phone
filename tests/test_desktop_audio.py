@@ -88,15 +88,16 @@ def test_duplex_mono_to_stereo_mute_and_status(monkeypatch):
     )
     callback(samples, output, 480, None, status)
     np.testing.assert_allclose(output, 0.4)
-    peak = np.ones_like(samples)
-    callback(peak, output, len(peak), None, None)
-    np.testing.assert_array_equal(output, np.ones_like(output))
     controller.muted = True
     received = []
     controller.attach_source(received.append)
     callback(samples, output, 480, None, None)
     assert np.count_nonzero(output) == 0
     np.testing.assert_allclose(received[0].samples, samples)
+    controller.muted = False
+    peak = np.ones_like(samples)
+    callback(peak, output, len(peak), None, None)
+    np.testing.assert_array_equal(output, np.ones_like(output))
     diagnostics = controller.metrics.snapshot()
     assert diagnostics["callbacks"] == 3
     assert diagnostics["input_overflow"] == diagnostics["output_underflow"] == 1

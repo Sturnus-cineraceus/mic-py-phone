@@ -103,7 +103,12 @@ class Api:
         )
 
         if saved.get("bypass_enabled") is True:
-            self.start_bypass()
+            result = self.start_bypass()
+            if "error" in result:
+                self._bypass_controller.error = result["error"]
+                self._logger.warning(
+                    "Saved bypass could not start: %s", result["error"]
+                )
 
     # Settings persistence API (called from JavaScript)
 
