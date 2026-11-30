@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Settings persistence module for pymic.
 
 Saves and loads user settings as JSON to/from the platform-appropriate

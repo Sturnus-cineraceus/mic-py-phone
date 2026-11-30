@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Application lifecycle for a single local transcription session."""
 
 from collections import deque

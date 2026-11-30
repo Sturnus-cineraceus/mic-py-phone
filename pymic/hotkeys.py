@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Windows global shortcuts using thread-local RegisterHotKey."""
 
 import ctypes

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Explicit, revision-pinned model installation in a portable directory."""
 
 import hashlib

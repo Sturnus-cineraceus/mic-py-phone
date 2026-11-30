@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Device-independent, block-oriented audio sources.
 
 Frames are owned float32 arrays in (frames, channels) order. Positions are

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """pywebview actions for transcription, models, and native file dialogs."""
 
 import importlib.util

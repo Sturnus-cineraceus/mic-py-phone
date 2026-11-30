@@ -1,5 +1,15 @@
 # pymic
 
+## ライセンス
+
+Copyright (c) 2026 frontier lord
+
+pymic は GNU General Public License version 3 またはそれ以降（SPDX: `GPL-3.0-or-later`）で提供します。本文は [LICENSE](LICENSE) を参照してください。過去に MIT License で公開された版について、既に付与された許諾は取り消されません。
+
+バイナリを配布する場合は、配布するバイナリに正確に対応する pymic のソース、変更、ビルド・インストールを制御するスクリプトと、必要な同梱依存物の対応ソースを、GPL 第6条と各依存物の条件に従って提供してください。例えば、バイナリと同じダウンロード場所に対応ソースのアーカイブを置き、ダウンロード先を配布物に明記します。リポジトリの最新ブランチへのリンクだけでは、特定のバイナリに対応するソースの提供を保証できません。
+
+配布前に、同梱された FFmpeg、Pedalboard、PyAV とネイティブライブラリの正確なソース、変更、ビルド設定、ライセンスと通知を確認し、必要なものを併せて提供してください。現在の収集処理は配布条件の完全な充足を保証しません。未確認事項は [Windows の検証記録](docs/local-validation.md) を参照してください。
+
 pymic はマイクや WAV からローカルで文字起こしと字幕生成ができるデスクトップアプリです。
 UI は `pywebview` で表示します。
 `python -m pymic` または `python main.py` で起動できます。
@@ -73,7 +83,7 @@ python -m venv .venv
 ビルドは FFmpeg 9.1 Essentials の固定リビジョンを入手し、ZIP の SHA-256 を照合します。
 事前に取得した同じ ZIP は `--ffmpeg-archive PATH` で指定できます。
 生成後に GUI 資産とランタイムを検査し、音声サンプル、モデル重み、ユーザー設定、開発用ファイルが混ざっていれば失敗します。
-FFmpeg と Python パッケージのライセンス表記は成果物の `licenses/` に含まれます。
+ライセンス表記は onedir 版の `_internal/licenses/`、onefile 版の実行時展開先の `licenses/` に収録されます。onefile 版を配布するときは、受領者が実行せずに参照できるよう [LICENSE](LICENSE) と第三者のライセンス表記も EXE に添付してください。
 配布時に必要な FFmpeg の対応ソースと同梱ライブラリの出典は検証記録を参照してください。 [Windows の検証記録](docs/local-validation.md)
 
 ## 通知領域とグローバルホットキー

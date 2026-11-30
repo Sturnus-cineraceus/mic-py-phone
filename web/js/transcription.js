@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 frontier lord
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 (() => {
   const byId = (id) => document.getElementById(id);
   const control = (id) => byId('asr' + id);

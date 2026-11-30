@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 frontier lord
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 (() => {
   const field = (name) => document.getElementById('preset' + name);
   const panel = document.getElementById('audioPresets');

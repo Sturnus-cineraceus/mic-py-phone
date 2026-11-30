@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 from typing import Optional
 import numpy as np
 from scipy.signal import lfilter

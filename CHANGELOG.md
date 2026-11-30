@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- pymic のライセンスを MIT License から GPL-3.0-or-later に変更。
+
 ## [0.2.0]
 
 ### Added

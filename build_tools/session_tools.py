@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Replay archived local audio without modifying the source session.
 
 Run: python -m build_tools.session_tools replay SESSION --stage raw|asr|engine --output ROOT

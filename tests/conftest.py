@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """pytest configuration: mock unavailable native dependencies before test collection."""
 
 import sys

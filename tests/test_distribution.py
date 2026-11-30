@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import pytest
 
 from build_dist import audit_names
@@ -8,9 +11,12 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "_internal/ffmpeg.exe",
         "web/index.html",
         "licenses/FFmpeg-LICENSE.txt",
+        "licenses/pymic-LICENSE.txt",
         "licenses/THIRD-PARTY.txt",
     ]
     audit_names(files, asr=False)
+    with pytest.raises(RuntimeError, match="pymic-license.txt"):
+        audit_names([f for f in files if "pymic-LICENSE" not in f], asr=False)
     with pytest.raises(RuntimeError, match="CTranslate2"):
         audit_names(files, asr=True)
     audit_names([*files, "ctranslate2/_ext.pyd"], asr=True)

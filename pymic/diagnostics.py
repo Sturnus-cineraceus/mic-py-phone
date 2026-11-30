@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Local, bounded asynchronous session journal and lossless float32 audio."""
 
 from datetime import datetime

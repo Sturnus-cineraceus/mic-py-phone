@@ -62,6 +62,14 @@ PyInstaller はブートローダーと Python ランタイム、pywebview と�
 単一 EXE 版ではライセンス一式が内部アーカイブに入る。公開時は閲覧用のライセンス一式も配布する。
 一般公開前に、FFmpeg の対応ソースとそのビルド構成、PyAV の wheel に入る FFmpeg などのネイティブライブラリの出典とライセンス表記を、公開するバイナリに対して照合する。
 
+### ライセンス変更時の確認と未解決事項
+
+- Pedalboard は GPLv3 で、JUCE、Rubber Band 等を静的に含む。pymic を GPLv3 で配布する選択肢とは両立するが、実際の wheel に対応するソース、変更、ビルド方法と各ライブラリの通知の収集は未確認。 [Pedalboard](https://github.com/spotify/pedalboard#license)
+- FFmpeg の条件は構成に依存する。同梱の Gyan ビルドの GPL 本文は収集するが、固定アーカイブに対応するすべてのソース、外部ライブラリとビルド構成が提供可能かは未確認。 [FFmpeg](https://ffmpeg.org/legal.html)
+- PyAV 本体のライセンスだけでは wheel に同梱される FFmpeg や外部ライブラリの条件を確定できない。wheel ごとに構成と対応ソースを確認する必要がある。GPL 構成の wheel に関する指摘もある。 [PyAV の報告](https://github.com/PyAV-Org/PyAV/issues/2270)
+- PyInstaller のブートローダーには例外があるが、同梱された他の依存物の条件は別途適用される。 [PyInstaller](https://pyinstaller.org/en/stable/license.html)
+- Python パッケージのメタデータから通知ファイルを収集しているが、全推移依存や wheel 内のネイティブライブラリの通知・対応ソースを網羅する保証はない。すべての依存関係の互換性と配布条件の確認は未完了であり、公開前に実際の成果物を照合する。
+
 
 ## 文字起こし診断の追加（2026-11-30）
 

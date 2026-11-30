@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Build and audit portable Windows distributions with PyInstaller."""
 
 import argparse
@@ -133,7 +136,13 @@ def audit_names(names, asr):
             ".part",
         }
     ]
-    required = {"ffmpeg.exe", "index.html", "ffmpeg-license.txt", "third-party.txt"}
+    required = {
+        "ffmpeg.exe",
+        "index.html",
+        "ffmpeg-license.txt",
+        "pymic-license.txt",
+        "third-party.txt",
+    }
     missing = required - {path.name for path in paths}
     if asr and not any(
         "ctranslate2" in path.parts and path.suffix == ".pyd" for path in paths

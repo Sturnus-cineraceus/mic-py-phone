@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Duplex stream, block processing, output routing and bounded diagnostics."""
 
 from collections import deque

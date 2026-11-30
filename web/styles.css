@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 frontier lord
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 * { box-sizing:border-box }
 [hidden] { display:none !important }
 :root { font:14px/1.5 "Segoe UI","Yu Gothic UI",Meiryo,sans-serif; color:#263739; background:#f6f8f7; accent-color:#17695e }

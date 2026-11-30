@@ -1,3 +1,6 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """System tray, desktop preferences and serialized native desktop actions."""
 
 import ctypes
