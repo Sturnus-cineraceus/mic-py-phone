@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <button id="desktopViewButton" type="button" data-pane="desktopView" aria-pressed="false">一般</button>
 <button id="asrModelsButton" type="button" data-pane="asrModels" aria-pressed="false">モデル管理</button>
 <button id="audioViewButton" type="button" data-pane="audioView" aria-pressed="false">音声オプション</button>
+<button id="obsViewButton" type="button" data-pane="obsView" aria-pressed="false">OBS連携</button>
 <button id="diagnosticsViewButton" type="button" data-pane="diagnosticsView" aria-pressed="false">診断</button></nav>
     <div class="panes">
       <section id="recognitionView"><h1>文字起こし</h1><div class="fields">
@@ -61,6 +62,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </select></label>
         <label><input id="asrTimestamps" type="checkbox"> コピーとTXTに時刻を含める</label>
       </div></section>
+      <section id="obsView" hidden><h1>OBS連携</h1>
+        <form id="obsForm"><fieldset id="obsFields" disabled>
+          <label><input type="checkbox" name="enabled"> 字幕を配信</label>
+          <label>ブラウザソースURL<input id="obsUrl" readonly></label>
+          <div class="asr-row"><button type="button" id="obsCopy">URLをコピー</button><button type="button" id="obsOpen">ブラウザで開く</button></div>
+          <details><summary>字幕スタイル</summary>
+          <label>フォント<input name="font" maxlength="100" required></label>
+          <label>文字サイズ (px)<input type="number" name="size" min="8" max="200" required></label>
+          <label>文字色<input type="color" name="color"></label>
+          <label>縁取り色<input type="color" name="outline"></label>
+          <label>縁取りの太さ (px)<input type="number" name="width" min="0" max="16" required></label>
+          <label>背景色<input type="color" name="background"></label>
+          <label>背景の不透明度 (%)<input type="number" name="opacity" min="0" max="100" required></label>
+          <label>下端での配置<select name="align"><option value="left">左</option><option value="center">中央</option><option value="right">右</option></select></label>
+          <label>表示時間 (秒)<input type="number" name="duration" min="1" max="120" required></label>
+          </details></fieldset></form><p id="obsStatus" role="status"></p>
+      </section>
       <section id="desktopView" hidden><h1>一般</h1>
         <details><summary id="appVersion">バージョン情報</summary><pre id="buildInfo"></pre></details>
         <label><input id="asrRecordSession" type="checkbox"> 文字起こしと録音を連動</label>
@@ -169,6 +187,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <script src="script.js"></script>
   <script src="js/transcription.js"></script>
   <script src="js/presets.js"></script>
+  <script src="js/obs.js"></script>
   <script src="js/desktop.js"></script>
 </body>
 </html>
