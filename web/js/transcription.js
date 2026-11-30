@@ -179,7 +179,10 @@
       control('WavPath').title = data.wav || '';
       renderModels(data);
       renderResults(data);
-      const error = commandError || data.error || data.recording_error || (data.recording_dropped ? '診断記録に欠落があります: ' + data.recording_dropped : '') || data.preference_error;
+      const error = [commandError, data.error,
+        data.recording_error && ('セッション保存に失敗しました: ' + data.recording_error),
+        data.recording_dropped && ('診断記録に欠落があります: ' + data.recording_dropped),
+        data.preference_error].filter(Boolean).join(' / ');
       control('Error').hidden = !error;
       control('Error').textContent = error || '';
     } catch (error) {

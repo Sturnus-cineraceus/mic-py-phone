@@ -3,6 +3,7 @@
 from collections import deque
 from dataclasses import asdict
 import json
+import logging
 import threading
 from time import perf_counter
 
@@ -62,11 +63,23 @@ class TranscriptionSession:
     def stop(self, *, cancel=False):
         if self.active:
             self._stop.set()
-            self.source.request_stop()
             if cancel:
                 self._cancel.set()
+            try:
+                self.source.request_stop()
+            except Exception as exc:
+                self._cleanup_error("音声入力の停止要求", exc)
+            if cancel:
                 if self.worker is not None:
-                    self.worker.finish(cancel=True)
+                    try:
+                        self.worker.finish(cancel=True)
+                    except Exception as exc:
+                        self._cleanup_error("ワーカーの中止要求", exc)
+
+    def _cleanup_error(self, location, exc):
+        logging.getLogger(__name__).exception("%s に失敗しました", location)
+        message = f"{location}: {exc or type(exc).__name__}"
+        self.error = f"{self.error}; {message}" if self.error else message
 
     def close(self):
         self.stop(cancel=True)
@@ -155,6 +168,7 @@ class TranscriptionSession:
                 )
             if reason == "error":
                 self.error = str(error) or "音声入力に失敗しました"
+                logging.getLogger(__name__).error("音声入力に失敗しました: %s", self.error)
             self._source_done.set()
 
         try:
@@ -179,21 +193,31 @@ class TranscriptionSession:
                     break
         except Exception as exc:
             self.error = str(exc) or "文字起こしの初期化に失敗しました"
+            logging.getLogger(__name__).exception("文字起こしの実行に失敗しました")
         finally:
             if source_started:
-                source.stop()
+                try:
+                    source.stop()
+                except Exception as exc:
+                    self._cleanup_error("音声入力の終了", exc)
             self.meter_pipeline = None
             if pipeline is not None:
-                pipeline.stop()
+                try:
+                    pipeline.stop()
+                except Exception as exc:
+                    self._cleanup_error("DSP の終了", exc)
             if self.worker is not None:
                 self.state = "draining"
-                self.worker.stop(cancel=self._cancel.is_set())
+                try:
+                    self.worker.stop(cancel=self._cancel.is_set())
+                except Exception as exc:
+                    self._cleanup_error("ワーカーの終了", exc)
                 self.error = self.error or self.worker.error
             elif engine is not None:
                 try:
                     engine.close()
                 except Exception as exc:
-                    self.error = str(exc)
+                    self._cleanup_error("エンジンの終了", exc)
             self.state = (
                 "error"
                 if self.error
@@ -202,11 +226,15 @@ class TranscriptionSession:
                 else "stopped"
             )
             if self.diagnostics:
-                self.diagnostics.close(
-                    self.state,
-                    recognition_error=self.error,
-                    input_dropped=self.worker.dropped if self.worker else 0,
-                )
+                try:
+                    self.diagnostics.close(
+                        self.state,
+                        recognition_error=self.error,
+                        input_dropped=self.worker.dropped if self.worker else 0,
+                    )
+                except Exception as exc:
+                    self._cleanup_error("診断セッションの終了", exc)
+                    self.state = "error"
 
     def clear(self):
         with self._result_lock:

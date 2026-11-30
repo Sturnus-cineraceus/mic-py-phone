@@ -283,3 +283,121 @@ def test_frozen_runtime_versions_use_build_manifest(tmp_path, monkeypatch):
     )
     assert package_version("scipy") == "1.17.1"
     assert package_version("missing") is None
+
+@pytest.mark.parametrize("component", ["source", "pipeline", "worker"])
+def test_cleanup_failure_still_finalizes(tmp_path, monkeypatch, component, caplog):
+    from pymic.pipeline import BypassPipeline
+    from pymic.audio_sources import TestSignalSource
+
+    target = {"source": TestSignalSource, "pipeline": BypassPipeline,
+              "worker": TranscriptionWorker}[component]
+    original = target.stop
+
+    def broken(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        raise RuntimeError(component + " stop failed")
+
+    monkeypatch.setattr(target, "stop", broken)
+    session = record_failed(tmp_path)
+    assert component + " stop failed" in session.error
+    assert component + " stop failed" in caplog.text
+    assert load_session(session.diagnostics.path)["state"] == "error"
+    assert (session.diagnostics.path / "transcript.json").is_file()
+    assert session.status(0)["segments"]
+
+
+def test_diagnostic_close_is_idempotent_and_concurrent(tmp_path):
+    diag = DiagnosticSession(tmp_path, {})
+    diag.emit("result", segment=dict(start=0, end=1, text="hello"))
+    threads = [threading.Thread(target=diag.close, args=("stopped",)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+        assert not thread.is_alive()
+    assert load_session(diag.path)["state"] == "stopped"
+    assert len(json.loads((diag.path / "transcript.json").read_text(encoding="utf-8"))) == 1
+
+
+def test_export_and_manifest_failures_are_independent(tmp_path, monkeypatch, caplog):
+    import pymic.diagnostics as module
+
+    diag = DiagnosticSession(tmp_path, {})
+    diag.emit("result", segment=dict(start=0, end=1, text="hello"))
+    original = module.write_json_atomic
+    def bad_manifest(*args, **kwargs):
+        raise OSError("manifest failed")
+    monkeypatch.setattr(module, "write_json_atomic", bad_manifest)
+    diag.close("stopped")
+    assert diag.error == "manifest failed"
+    assert "manifest failed" in caplog.text
+    assert json.loads((diag.path / "transcript.json").read_text(encoding="utf-8"))[0]["text"] == "hello"
+    monkeypatch.setattr(module, "write_json_atomic", original)
+
+    diag = DiagnosticSession(tmp_path, {})
+    def bad_export(*args):
+        raise OSError("export failed")
+    monkeypatch.setattr(module, "export_transcripts", bad_export)
+    diag.close("stopped")
+    assert load_session(diag.path)["state"] == "recording_error"
+    assert diag.error == "export failed"
+
+
+def test_cancel_finalizes_recording(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    class WaitingSource(TestSignalSource):
+        def frames(self):
+            yield next(super().frames())
+            entered.set()
+            release.wait(5)
+    session = TranscriptionSession(lambda *_: MockTranscriptionEngine(), partial(
+        TranscriptionWorker, detector_factory=lambda: UtteranceDetector(lambda _: True)))
+    session.start(WaitingSource("sine", 0.1), lambda: "mock", "ja", "cpu", {},
+                  recording=dict(root=tmp_path, metadata={}))
+    assert entered.wait(5)
+    session.stop(cancel=True)
+    release.set()
+    session.thread.join(5)
+    assert not session.active
+    assert load_session(session.diagnostics.path)["state"] == "cancelled"
+    assert (session.diagnostics.path / "transcript.json").is_file()
+
+
+def test_input_failure_and_application_close_finalize(tmp_path):
+    class BrokenSource(TestSignalSource):
+        def frames(self):
+            yield next(super().frames())
+            raise OSError("input failed")
+    session = TranscriptionSession(lambda *_: MockTranscriptionEngine(), partial(
+        TranscriptionWorker, detector_factory=lambda: UtteranceDetector(lambda _: True)))
+    session.start(BrokenSource("sine", 0.1), lambda: "mock", "ja", "cpu", {},
+                  recording=dict(root=tmp_path, metadata={}))
+    session.thread.join(5)
+    assert session.error == "input failed"
+    assert load_session(session.diagnostics.path)["state"] == "error"
+    assert (session.diagnostics.path / "transcript.json").exists()
+
+    entered = threading.Event()
+    class StoppableSource(TestSignalSource):
+        def frames(self):
+            yield next(super().frames())
+            entered.set()
+            self._stop.wait(5)
+    session.start(StoppableSource("sine", 0.1), lambda: "mock", "ja", "cpu", {},
+                  recording=dict(root=tmp_path, metadata={}))
+    assert entered.wait(5)
+    session.close()
+    assert load_session(session.diagnostics.path)["state"] == "cancelled"
+
+
+def test_audio_write_failure_keeps_journal_and_reports_status(tmp_path, monkeypatch, caplog):
+    def bad(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(DiagnosticSession, "_write_audio", bad)
+    session = record_failed(tmp_path)
+    assert session.status(0)["recording_error"] == "disk full"
+    assert load_session(session.diagnostics.path)["state"] == "recording_error"
+    assert any(e["kind"] == "result" for e in events(session.diagnostics.path))
+    assert json.loads((session.diagnostics.path / "transcript.json").read_text(encoding="utf-8"))
+    assert "disk full" in caplog.text

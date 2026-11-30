@@ -172,3 +172,26 @@ def test_long_sessions_bound_result_storage_and_polling():
     session.clear()
     status = session.status(10005)
     assert status["minimum"] == 10006 and status["segments"] == []
+
+
+def test_recording_normal_start_and_disabled(tmp_path, monkeypatch):
+    from pymic.diagnostics import load_session
+    api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
+    controls = api._transcription
+    controls.session_root = tmp_path / "sessions"
+    assert api.transcription("start", dict(CONFIG, record_session=True, detailed=True))["ok"]
+    controls.session.thread.join(5)
+    assert load_session(controls.session.diagnostics.path)["state"] == "stopped"
+    assert (controls.session.diagnostics.path / "transcript.json").is_file()
+    assert api.transcription("start", dict(CONFIG, record_session=False))["ok"]
+    controls.session.thread.join(5)
+    assert controls.session.diagnostics is None
+    assert len(list(controls.session_root.iterdir())) == 1
+
+
+def test_legacy_preferences_default_recording_options(tmp_path):
+    path = tmp_path / "preferences.json"
+    path.write_text(json.dumps(dict(model="small", language="ja", device="cpu")), encoding="utf-8")
+    controls = TranscriptionControls(path)
+    assert controls.record_session is False
+    assert controls.detailed is True

@@ -155,6 +155,8 @@ class DiagnosticSession:
         self._streams = {}
         self._checkpoint = 0.0
         self._closed = False
+        self._close_lock = threading.Lock()
+        self._finalized = False
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -171,24 +173,22 @@ class DiagnosticSession:
         # Check size before allocating an owned copy in the audio callback.
         size = samples.nbytes
         with self._lock:
-            if self._closed or self.error or self._bytes + size > self.max_bytes:
+            if self._closed or self._bytes + size > self.max_bytes:
                 self.dropped += 1
                 return False
-            self._bytes += size
-        try:
-            self._queue.put_nowait(
-                (("audio", (route, samples.copy(), rate, position)), size)
-            )
-            return True
-        except queue.Full:
-            with self._lock:
-                self._bytes -= size
+            try:
+                self._queue.put_nowait(
+                    (("audio", (route, samples.copy(), rate, position)), size)
+                )
+                self._bytes += size
+                return True
+            except queue.Full:
                 self.dropped += 1
-            return False
+                return False
 
     def _put(self, item, size):
         with self._lock:
-            if self._closed or self.error or self._bytes + size > self.max_bytes:
+            if self._closed or self._bytes + size > self.max_bytes:
                 self.dropped += 1
                 return False
             try:
@@ -293,17 +293,33 @@ class DiagnosticSession:
                             )
                             journal.flush()
                             human.flush()
+                    except Exception as exc:
+                        self._record_error(f"診断データの書き込み ({kind})", exc)
                     finally:
                         with self._lock:
                             self._bytes -= size
         except Exception as exc:
-            self.error = str(exc)
-            logging.getLogger(__name__).exception("Diagnostic recording failed")
+            self._record_error("診断スレッド", exc)
         finally:
             for writer, _ in self._streams.values():
-                writer.close()
+                try:
+                    writer.close()
+                except Exception as exc:
+                    self._record_error("音声ファイルの終了", exc)
+
+    def _record_error(self, location, exc):
+        logging.getLogger(__name__).exception("%s に失敗しました", location)
+        message = str(exc) or type(exc).__name__
+        self.error = self.error or message
 
     def close(self, state, **summary):
+        with self._close_lock:
+            if self._finalized:
+                return
+            self._finalize(state, summary)
+            self._finalized = True
+
+    def _finalize(self, state, summary):
         with self._lock:
             self._closed = True
         # Do not wait forever to enqueue a sentinel after writer failure.
@@ -314,6 +330,10 @@ class DiagnosticSession:
             except queue.Full:
                 continue
         self._thread.join()
+        try:
+            export_transcripts(self.path)
+        except Exception as exc:
+            self._record_error("文字起こし結果の出力", exc)
         self.manifest.update(
             ended=now(),
             state="recording_error" if self.error or self.dropped else state,
@@ -323,9 +343,8 @@ class DiagnosticSession:
         )
         try:
             write_json_atomic(self.path / "session.json", self.manifest)
-            export_transcripts(self.path)
         except Exception as exc:
-            self.error = str(exc)
+            self._record_error("マニフェストの保存", exc)
 
 
 def events(path):
