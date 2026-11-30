@@ -3,17 +3,87 @@
 
 import threading
 import time
+from types import SimpleNamespace
 import wave
 
 import numpy as np
 import pytest
 
 from pymic.audio_sources import AudioFileSource
+import pymic.transcription as transcription
 from pymic.transcription import (
+    FasterWhisperEngine,
     MockTranscriptionEngine,
     TranscriptionWorker,
     UtteranceDetector,
 )
+
+
+def _whisper_engine(*segments):
+    options = SimpleNamespace(no_speech_threshold=0.6, log_prob_threshold=-1.0)
+    info = SimpleNamespace(language="ja", transcription_options=options)
+    engine = FasterWhisperEngine.__new__(FasterWhisperEngine)
+    engine.model = SimpleNamespace(transcribe=lambda *args, **kwargs: (segments, info))
+    return engine
+
+
+def _whisper_candidate(start, end, text, no_speech_prob):
+    return SimpleNamespace(
+        start=start,
+        end=end,
+        text=text,
+        no_speech_prob=no_speech_prob,
+        avg_logprob=-0.8,
+        compression_ratio=0.8,
+        temperature=0.0,
+    )
+
+
+def test_silero_checks_only_conflicting_candidates_and_logs_rejected_text(monkeypatch):
+    calls = []
+
+    def probabilities(audio):
+        calls.append(audio)
+        return np.array([0.1, 0.8, 0.1, 0.1])
+
+    monkeypatch.setattr(transcription, "_silero_probabilities", probabilities)
+    engine = _whisper_engine(
+        _whisper_candidate(0.0, 0.032, "打音の誤字幕", 0.8),
+        _whisper_candidate(0.032, 0.064, "こんにちは", 0.8),
+        _whisper_candidate(0.064, 0.128, "テスト", 0.6),
+    )
+    events = []
+    diag = SimpleNamespace(emit=lambda kind, **data: events.append((kind, data)))
+    worker = TranscriptionWorker(lambda: engine, 16000, diagnostics=diag)
+    worker._recognize(engine, "u00000001", 1.0, np.zeros(2048, dtype=np.float32))
+
+    assert len(calls) == 1
+    assert [s.text for s in worker.results] == ["こんにちは", "テスト"]
+    kind, recognition = events[-1]
+    assert kind == "recognition"
+    assert recognition["returned_segments"] == 3
+    assert recognition["emitted_segments"] == 2
+    rejected, supported, ordinary = recognition["segments"]
+    assert rejected["text"] == "打音の誤字幕"
+    assert rejected["speech_verification"]["reason"] == "silero_no_speech"
+    assert supported["speech_verification"]["reason"] == "silero_detected_speech"
+    assert "speech_verification" not in ordinary
+
+
+def test_silero_failure_preserves_subtitle_and_reports_reason(monkeypatch):
+    def unavailable(_audio):
+        raise OSError("model unavailable")
+
+    monkeypatch.setattr(transcription, "_silero_probabilities", unavailable)
+    engine = _whisper_engine(_whisper_candidate(0.0, 0.032, "はい", 0.8))
+    assert list(engine.transcribe(np.zeros(512, dtype=np.float32), "ja")) == [
+        (0.0, 0.032, "はい", "ja")
+    ]
+    assert engine.last_segments[0]["speech_verification"] == {
+        "decision": "kept",
+        "reason": "silero_error",
+        "error": "model unavailable",
+    }
 
 
 def test_wav_worker_flushes_and_releases(tmp_path):

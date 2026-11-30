@@ -104,9 +104,12 @@ def collect_notices(destination, ffmpeg, release, asr):
 
 def audit_names(names, asr):
     paths = [PurePosixPath(str(name).replace("\\", "/").lower()) for name in names]
+    silero_asset = PurePosixPath("faster_whisper/assets/silero_vad_v6.onnx")
+    silero_paths = {silero_asset, PurePosixPath("_internal") / silero_asset}
     forbidden = [
         str(path)
         for path in paths
+        if not (asr and path in silero_paths)
         if set(path.parts)
         & {
             "models",
@@ -148,6 +151,8 @@ def audit_names(names, asr):
         "ctranslate2" in path.parts and path.suffix == ".pyd" for path in paths
     ):
         missing.add("CTranslate2 binary extension")
+    if asr and silero_paths.isdisjoint(paths):
+        missing.add("Silero VAD asset")
     if forbidden or missing:
         raise RuntimeError(
             f"Distribution audit failed. Unexpected: {forbidden}, missing: {sorted(missing)}"
@@ -258,7 +263,12 @@ def build(mode, binary, notices, asr):
         "hf_xet",
     ]
     if asr:
-        command += ["--collect-binaries", "ctranslate2"]
+        command += [
+            "--collect-binaries",
+            "ctranslate2",
+            "--collect-data",
+            "faster_whisper",
+        ]
     else:
         command += ["--exclude-module", "faster_whisper"]
     command.append(str(ROOT / "main.py"))

@@ -129,7 +129,9 @@ Whisperのセグメントには`no_speech_prob`、`avg_logprob`、`compression_r
 ライブラリが返さない値は`null`で表し、推測値は埋めない。
 表示する文字列がなくても`recognition`を保存する。
 推論中の中止や例外は`recognition_started`と終了イベントから区別できる。
-これらの値を新たな認識棄却条件には使わない。
+`no_speech_prob` が非発話の閾値を超え、`avg_logprob` によって採用された候補は、Silero VADで再確認する。
+候補の時刻内で発話を検出できない場合は字幕から除き、`recognition.segments[].speech_verification` に判定と根拠を保存する。
+再確認できなかった場合は元の採用結果を維持し、その理由を同じ項目に記録する。
 
 ## 保存の信頼性と上限
 

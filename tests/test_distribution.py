@@ -19,10 +19,16 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         audit_names([f for f in files if "pymic-LICENSE" not in f], asr=False)
     with pytest.raises(RuntimeError, match="CTranslate2"):
         audit_names(files, asr=True)
-    audit_names([*files, "ctranslate2/_ext.pyd"], asr=True)
+    asr_files = [*files, "ctranslate2/_ext.pyd"]
+    silero = "faster_whisper/assets/silero_vad_v6.onnx"
+    with pytest.raises(RuntimeError, match="Silero VAD asset"):
+        audit_names(asr_files, asr=True)
+    audit_names([*asr_files, f"_internal/{silero}"], asr=True)
+    audit_names([*asr_files, silero], asr=True)
     for forbidden in (
         "models/small/model.bin",
         "faster_whisper/assets/silero.onnx",
+        silero,
         "inputs/user.wav",
         "inputs/user.mp3",
     ):
