@@ -12,6 +12,7 @@ from contextlib import ExitStack
 
 
 from .settings_manager import SettingsManager
+from .subtitles import Subtitles
 from .sink_manager import SinkManager
 from .recorder import Recorder
 from .bypass_controller import BypassController
@@ -84,6 +85,10 @@ class Api:
         self._record_lock = threading.RLock()
         # Settings persistence
         self._settings_manager = SettingsManager()
+        self._subtitles = Subtitles(
+            self._settings_manager.settings_path.with_name("obs.json")
+        )
+        self._transcription.session.on_subtitle = self._subtitles.publish
         self._presets = PresetManager(self._settings_manager.settings_path)
         saved = self._settings_manager.load()
         self._apply_settings(saved)
@@ -674,8 +679,27 @@ class Api:
             **self._recorder.status(),
         )
 
+    def obs(self, action, data=None):
+        import webbrowser
+
+        with self._transcription.lock:
+            try:
+                if self._transcription.closed:
+                    raise ValueError("アプリを終了しています")
+                if action == "configure":
+                    self._subtitles.configure(data["enabled"], data["style"])
+                elif action == "open":
+                    if not webbrowser.open(self._subtitles.status()["url"]):
+                        raise OSError("ブラウザを開けませんでした")
+                elif action != "status":
+                    raise ValueError("未対応の操作です")
+                return self._subtitles.status()
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                return {**self._subtitles.status(), "error": str(exc)}
+
     def _close(self):
         with ExitStack() as cleanup:
+            cleanup.callback(self._subtitles.close)
             cleanup.callback(self._sink_mgr.close)
             cleanup.callback(self._recorder.close)
             cleanup.callback(self._transcription.close)

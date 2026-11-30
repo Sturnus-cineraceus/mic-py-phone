@@ -33,6 +33,7 @@ class TranscriptionSession:
         self._cancel = threading.Event()
         self._source_done = threading.Event()
         self._result_lock = threading.Lock()
+        self.on_subtitle = None
         self._results = deque(maxlen=10000)
         self._next_id = 1
         self._first_id = 1
@@ -65,7 +66,10 @@ class TranscriptionSession:
 
     def stop(self, *, cancel=False):
         if self.active:
-            self._stop.set()
+            with self._result_lock:
+                self._stop.set()
+                if self.on_subtitle:
+                    self.on_subtitle("")
             if cancel:
                 self._cancel.set()
             try:
@@ -223,6 +227,8 @@ class TranscriptionSession:
                     engine.close()
                 except Exception as exc:
                     self._cleanup_error("エンジンの終了", exc)
+            if self.on_subtitle:
+                self.on_subtitle("")
             self.state = (
                 "error"
                 if self.error
@@ -255,6 +261,8 @@ class TranscriptionSession:
                 self._evicted += 1
             self._results.append((self._next_id, segment))
             self._next_id += 1
+            if self.on_subtitle and not self._stop.is_set():
+                self.on_subtitle(segment.text)
 
     def status(self, after):
         worker = self.worker

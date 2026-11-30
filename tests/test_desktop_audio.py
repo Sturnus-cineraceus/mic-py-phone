@@ -123,4 +123,5 @@ def test_exit_stops_audio_before_waiting_for_workers():
         call._transcription.close(),
         call._recorder.close(),
         call._sink_mgr.close(),
+        call._subtitles.close(),
     ]
