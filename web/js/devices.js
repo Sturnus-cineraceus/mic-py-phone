@@ -10,7 +10,6 @@
       const hostapis = resp.hostapis || [];
       const defaultDev = resp.default_device;
       const selection = await window.pywebview.api.get_selected_devices();
-      if(devices.length === 0){ window.showToast && window.showToast('デバイスが見つかりません。', 'error'); return; }
 
       const inputSelect = document.getElementById('inputSelect');
       const outputSelect = document.getElementById('outputSelect');
@@ -28,11 +27,15 @@
       candidateDevices.forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.index;
-        opt.text = `${d.name} (idx:${d.index})`;
+        opt.text = d.name;
         if(d.max_input_channels && d.max_input_channels > 0){ inputSelect && inputSelect.appendChild(opt.cloneNode(true)); }
         if(d.max_output_channels && d.max_output_channels > 0){ outputSelect && outputSelect.appendChild(opt.cloneNode(true)); }
       });
 
+      for (const select of [inputSelect, outputSelect]) {
+        if (!select.options.length) select.add(new Option('デバイスなし', ''));
+        select.disabled = select.options[0].value === '';
+      }
       if(Array.isArray(defaultDev)){
         const inIdx = selection.input ?? defaultDev[0];
         const outIdx = selection.output ?? defaultDev[1];

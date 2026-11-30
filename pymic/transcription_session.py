@@ -19,6 +19,7 @@ class TranscriptionSession:
     ):
         self.engine_factory = engine_factory
         self.worker_factory = worker_factory
+        self.meter_pipeline = None
         self.source = None
         self.worker = None
         self.thread = None
@@ -86,6 +87,7 @@ class TranscriptionSession:
             if not bypass:
                 pipeline = BypassPipeline(samplerate, channels, settings)
                 pipeline.start()
+                self.meter_pipeline = pipeline
             worker = self.worker_factory(
                 lambda: engine,
                 samplerate,
@@ -180,6 +182,7 @@ class TranscriptionSession:
         finally:
             if source_started:
                 source.stop()
+            self.meter_pipeline = None
             if pipeline is not None:
                 pipeline.stop()
             if self.worker is not None:

@@ -49,6 +49,40 @@ def no_io(*args, **kwargs):
     )
 
 
+def test_recording_preferences_restore_and_apply_to_desktop_start(
+    tmp_path, monkeypatch
+):
+    api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
+    controls = api._transcription
+    controls.session_root = tmp_path / "sessions"
+    assert api.transcription(
+        "configure", dict(CONFIG, record_session=True, detailed=False)
+    )["ok"]
+    assert api.transcription("set_timestamps", {"timestamps": True})["ok"]
+    restored = TranscriptionControls(controls.preferences, controls.session)
+    restored.wav = controls.wav
+    restored.source_kind = "wav"
+    api._transcription = restored
+    status = api.transcription("status")
+    assert status["record_session"] and status["timestamps"] and not status["detailed"]
+    assert api.transcription("toggle_desktop")["ok"]
+    restored.session.thread.join(5)
+    assert restored.session.state == "stopped"
+    assert restored.session.diagnostics.path.parent == controls.session_root
+
+
+def test_noise_gate_control_updates_settings(monkeypatch):
+    api = Api()
+    applied = []
+    monkeypatch.setattr(
+        api, "_maybe_apply_pipeline_settings", lambda: applied.append(api.gate_enabled)
+    )
+    for enabled in (True, False):
+        assert api.set_gate_enabled(enabled) == {"enabled": enabled}
+        assert api.get_easy_settings()["gate"]["enabled"] == enabled
+    assert applied == [True, False]
+
+
 def test_api_wav_eof_and_export_offline(tmp_path, monkeypatch):
     import webview
 

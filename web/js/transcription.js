@@ -12,17 +12,13 @@
   let minimum = 0;
   let catalogKey = '';
   let initialized = false;
+  let active = false;
+  let pendingSettings = Promise.resolve();
+  let settingsWrites = 0;
   let commandError = '';
   let deleting = '';
   let busy = false;
   let requestVersion = 0;
-
-  function switchView(view) {
-    for (const id of ['audioView', 'transcriptView', 'desktopView']) {
-      byId(id).hidden = id !== view;
-      byId(id + 'Button').setAttribute('aria-pressed', String(id === view));
-    }
-  }
 
   async function call(action, data = {}) {
     const response = await window.pywebview.api.transcription(action, data);
@@ -41,11 +37,11 @@
     requestVersion++;
     commandError = '';
     try {
+      await pendingSettings;
       const response = await call(action, data);
       if (done) await done(response);
     } catch (error) {
       commandError = error.message || String(error);
-      if (action === 'start') control('Models').open = true;
     } finally {
       busy = false;
       await update();
@@ -144,27 +140,43 @@
     const version = requestVersion;
     try {
       const data = await call('status', {after: cursor});
-      if (version !== requestVersion || busy) return;
+      if (version !== requestVersion || busy || settingsWrites) return;
       if (!data.models) throw new Error(data.error || '文字起こしの状態を取得できません');
-      if (!initialized) {
-        initialized = true;
-        control('Model').value = data.model;
-        control('Language').value = data.language;
-        control('Device').value = data.device;
+      initialized = true;
+      active = data.active;
+      if (data.source) {
+        control('Source').value = data.source;
+        updateSourceFields();
       }
+      control('RecordSession').checked = !!data.record_session;
+      control('Detailed').checked = data.detailed !== false;
+      control('Timestamps').checked = !!data.timestamps;
+      control('Model').value = data.model;
+      control('Language').value = data.language;
+      control('Device').value = data.device;
       control('Configuration').disabled = data.active;
       for (const id of ['RecordSession', 'Detailed', 'SessionRoot', 'OpenSession']) control(id).disabled = data.active;
       control('RecordingPath').textContent = data.recording_path || data.session_root || '';
-      enabled.checked = data.active && !['draining', 'cancelling'].includes(data.state);
-      enabled.disabled = !data.active && !data.dependency || ['draining', 'cancelling'].includes(data.state);
+      const modelReady = data.model === 'external' ? !!data.external : data.models.some(m => m.id === data.model && m.ready);
+      const guide = !data.dependency ? '文字起こしには faster-whisper が必要です。'
+        : !modelReady ? '選択した認識モデルを準備してください。' : '';
+      byId('modelGuide').hidden = !guide;
+      byId('guideText').textContent = guide;
+      byId('modelSummary').textContent = [data.model, data.device?.toUpperCase()].filter(Boolean).join('  ·  ');
+      byId('sessionActivity').textContent = data.active && data.recording_path ? 'セッション記録中' : '';
+      enabled.textContent = data.active ? '停止' : '開始';
+      enabled.title = data.active ? '受け付けた音声を最後まで認識します' : '文字起こしを開始します';
+      enabled.disabled = data.active ? ['draining', 'cancelling'].includes(data.state)
+        : !!guide || (control('Source').value === 'wav' && !data.wav);
+      for (const id of ['Model', 'Device']) control(id).disabled = data.active;
       control('Cancel').disabled = !data.active || data.state === 'cancelling';
       control('ChooseWav').disabled = data.active;
       control('Status').textContent = states[data.state] || data.state;
-      control('WavPath').textContent = data.wav || 'ファイル未選択';
+      control('WavPath').textContent = data.wav?.split(/[\\/]/).pop() || 'ファイル未選択';
       control('Root').textContent = data.root;
       control('External').textContent = data.external || 'フォルダー未指定';
       control('Dependency').hidden = data.dependency;
-      if (!data.dependency) control('Models').open = true;
+      control('WavPath').title = data.wav || '';
       renderModels(data);
       renderResults(data);
       const error = commandError || data.error || data.recording_error || (data.recording_dropped ? '診断記録に欠落があります: ' + data.recording_dropped : '') || data.preference_error;
@@ -197,34 +209,39 @@
     }
   }
 
-  byId('audioViewButton').addEventListener('click', () => switchView('audioView'));
-  byId('transcriptViewButton').addEventListener('click', () => { switchView('transcriptView'); update(); });
-  byId('desktopViewButton').addEventListener('click', () => switchView('desktopView'));
   const settings = () => ({
     source: control('Source').value, model: control('Model').value,
     language: control('Language').value, device: control('Device').value,
     record_session: control('RecordSession').checked, detailed: control('Detailed').checked,
   });
-  control('Source').addEventListener('change', () => {
+  function updateSourceFields() {
+    byId('micRow').hidden = control('Source').value === 'wav';
     control('WavRow').hidden = control('Source').value !== 'wav';
-  });
-  for (const name of ['Source', 'Model', 'Language', 'Device']) {
-    control(name).addEventListener('change', async () => {
-      if (!initialized) return;
+  }
+  control('Source').addEventListener('change', updateSourceFields);
+  function savePreference(action, values) {
+    if (!initialized) return;
+    requestVersion++;
+    settingsWrites++;
+    pendingSettings = pendingSettings.then(async () => {
       try {
-        await call('configure', settings());
+        await call(action, values);
         commandError = '';
       } catch (error) {
         commandError = error.message;
+      } finally {
+        settingsWrites--;
       }
     });
+    pendingSettings.then(update);
   }
-  enabled.addEventListener('change', () => {
-    if (enabled.checked) {
-      command('start', settings(), resetResults);
-    } else {
-      command('stop');
-    }
+  for (const name of ['Source', 'Model', 'Language', 'Device', 'RecordSession', 'Detailed']) {
+    control(name).addEventListener('change', () => savePreference('configure', settings()));
+  }
+  control('Timestamps').addEventListener('change', () => savePreference('set_timestamps', {timestamps: control('Timestamps').checked}));
+  enabled.addEventListener('click', () => {
+    if (active) command('stop');
+    else command('start', settings(), resetResults);
   });
   control('Cancel').addEventListener('click', () => command('cancel'));
   control('ChooseWav').addEventListener('click', () => command('choose_wav'));
@@ -252,6 +269,7 @@
   async function loadPage() {
     const data = await call('session_page', {page: savedPage});
     selectedSegment = null;
+    control('SessionDetail').textContent = '';
     control('Play').disabled = true;
     control('SessionInfo').style.whiteSpace = 'pre-wrap';
     control('SessionInfo').style.overflowWrap = 'anywhere';

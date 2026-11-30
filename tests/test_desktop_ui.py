@@ -18,6 +18,8 @@ def test_desktop_settings_and_shared_activity():
           const shortcuts = {bypass: '', record: '', mute: '', transcription: '', window: ''};
           window.state = {supported: true, close_to_tray: false, shortcuts, hotkey_errors: {}};
           window.pywebview = {api: {
+            async stop_record() { state.recording = false; return {ok: true}; },
+            async stop_bypass() { state.running = false; return {ok: true}; },
             async desktop(action, data) {
               if (action === 'configure') {
                 window.saved = data;
@@ -30,6 +32,7 @@ def test_desktop_settings_and_shared_activity():
           }};
         """)
         page.goto((Path(__file__).resolve().parents[1] / "web/index.html").as_uri())
+        page.locator("#settingsButton").click()
         page.locator("#desktopViewButton").click()
         playwright.expect(page.locator("#audioView")).to_be_hidden()
         page.locator("#closeToTray").check()
@@ -51,4 +54,9 @@ def test_desktop_settings_and_shared_activity():
         )
         page.locator("#audioViewButton").click()
         playwright.expect(page.locator("#recordStatus")).to_have_text("録音中")
+        page.evaluate("state.running = true")
+        page.locator("#transcriptViewButton").click()
+        page.locator("#quickRecord").click()
+        page.locator("#quickBypass").click()
+        playwright.expect(page.locator("#activityBar")).to_be_hidden()
         browser.close()

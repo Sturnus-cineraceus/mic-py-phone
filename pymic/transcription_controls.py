@@ -30,6 +30,9 @@ class TranscriptionControls:
         self.lock = threading.RLock()
         self.wav = None
         self.source_kind = "mic"
+        self.record_session = False
+        self.detailed = True
+        self.timestamps = False
         self.closed = False
         self.session_root = application_directory() / "sessions"
         self.opened_session = None
@@ -50,6 +53,9 @@ class TranscriptionControls:
                 or self.language not in ("ja", "en", "auto")
             ):
                 raise ValueError("設定値が無効です")
+            self.record_session = data.get("record_session") is True
+            self.detailed = data.get("detailed") is not False
+            self.timestamps = data.get("timestamps") is True
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             self.root, self.external = resolve_path("models"), None
             self.model, self.language, self.device = "small", "ja", "cpu"
@@ -59,6 +65,9 @@ class TranscriptionControls:
 
     def _save(self, *, root, external, model, language, device):
         data = dict(
+            record_session=self.record_session,
+            detailed=self.detailed,
+            timestamps=self.timestamps,
             root=portable_path(root),
             session_root=portable_path(self.session_root),
             external=portable_path(external) if external else None,
@@ -127,7 +136,16 @@ class TranscriptionControls:
             raise ValueError("入力ソースを選択してください")
         if self.session.active:
             raise ValueError("設定を変更するには文字起こしを停止してください")
-        if (model, language, device) != (self.model, self.language, self.device):
+        record_session = data.get("record_session", self.record_session)
+        detailed = data.get("detailed", self.detailed)
+        if (model, language, device, record_session, detailed) != (
+            self.model,
+            self.language,
+            self.device,
+            self.record_session,
+            self.detailed,
+        ):
+            self.record_session, self.detailed = record_session, detailed
             self._configure(model=model, language=language, device=device)
         self.source_kind = source
 
@@ -147,15 +165,15 @@ class TranscriptionControls:
                 if index is None and default:
                     index = default[0]
                 if index is None or index < 0:
-                    raise ValueError("音声画面でマイクを選択してください")
+                    raise ValueError("入力マイクを選択してください")
                 source = MicrophoneSource(index)
         recording = None
-        if data.get("record_session"):
+        if self.record_session:
             from .model_manager import CATALOG
 
             recording = dict(
                 root=self.session_root,
-                detailed=bool(data.get("detailed", True)),
+                detailed=self.detailed,
                 metadata=dict(
                     model=self.model,
                     model_revision=CATALOG[self.model][0]
@@ -200,6 +218,10 @@ class TranscriptionControls:
             **self.session.status(int(data.get("after", 0))),
             session_root=str(self.session_root),
             root=str(self.root),
+            record_session=self.record_session,
+            detailed=self.detailed,
+            timestamps=self.timestamps,
+            source=self.source_kind,
             wav=str(self.wav) if self.wav else None,
             external=str(self.external) if self.external else None,
             model=self.model,
@@ -275,6 +297,15 @@ class TranscriptionControls:
                 return self.status(data)
             if action == "start":
                 self.start(api, data)
+            elif action == "set_timestamps":
+                self.timestamps = bool(data.get("timestamps"))
+                self._save(
+                    root=self.root,
+                    external=self.external,
+                    model=self.model,
+                    language=self.language,
+                    device=self.device,
+                )
             elif action == "configure":
                 self.configure_session(data)
             elif action == "toggle_desktop":

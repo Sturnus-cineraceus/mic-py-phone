@@ -573,6 +573,9 @@ class Api:
             except Exception:
                 in_rms = float(self.last_input_rms or 0.0)
                 out_rms = float(self.last_output_rms or 0.0)
+            pipeline = self._transcription.session.meter_pipeline
+            if pipeline is not None:
+                in_rms = pipeline.get_levels()["input_rms"]
             in_db = 20.0 * math.log10(in_rms + 1e-12)
             out_db = 20.0 * math.log10(out_rms + 1e-12)
             return {
@@ -744,6 +747,11 @@ class Api:
             }
         except Exception as e:
             return {"error": str(e)}
+
+    def set_gate_enabled(self, enabled):
+        self.gate_enabled = bool(enabled)
+        self._maybe_apply_pipeline_settings()
+        return {"enabled": self.gate_enabled}
 
     def set_gate_release_ms(self, ms):
         try:

@@ -19,15 +19,10 @@
           if(resp.final_noise){ const dehissEnabled = document.getElementById('dehissEnabled'); const dehissStrength = document.getElementById('dehissStrength'); const dehissVal = document.getElementById('dehissVal'); if(dehissEnabled) dehissEnabled.checked = !!resp.final_noise.enabled; if(dehissStrength && dehissVal){ const p = window.toPercent01 ? window.toPercent01(resp.final_noise.strength ?? 0.5) : 50; dehissStrength.value = String(p); dehissVal.textContent = window.strengthLabel ? window.strengthLabel(p) : `${p}%`; } }
         }
       }
-      if(window.pywebview && window.pywebview.api && window.pywebview.api.get_nr_settings){
-        const resp = await window.pywebview.api.get_nr_settings();
-        if(!resp.error){ const nrEnabled = document.getElementById('nrEnabled'); const nrStrength = document.getElementById('nrStrength'); const nrStrengthVal = document.getElementById('nrStrengthVal'); if(nrEnabled) nrEnabled.checked = !!resp.enabled; if(nrStrength && typeof resp.strength !== 'undefined'){ const p = window.toPercent01 ? window.toPercent01(resp.strength) : 50; nrStrength.value = String(p); if(nrStrengthVal) nrStrengthVal.textContent = window.strengthLabel ? window.strengthLabel(p) : `${p}%`; } }
-      }
       if(window.pywebview && window.pywebview.api && window.pywebview.api.get_selected_devices){
         const resp = await window.pywebview.api.get_selected_devices();
         if(!resp.error){ const inputSelect = document.getElementById('inputSelect'); const outputSelect = document.getElementById('outputSelect'); if(inputSelect && resp.input !== null && resp.input !== undefined){ const opt = inputSelect.querySelector(`option[value="${resp.input}"]`); if(opt) opt.selected = true; } if(outputSelect && resp.output !== null && resp.output !== undefined){ const opt2 = outputSelect.querySelector(`option[value="${resp.output}"]`); if(opt2) opt2.selected = true; } }
       }
-      try{ if(window.pywebview && window.pywebview.api && window.pywebview.api.get_transcribe_settings){ const t = await window.pywebview.api.get_transcribe_settings(); if(!t.error){ const cb = document.getElementById('transcribeEnabled'); const st = document.getElementById('transcribeStatus'); if(cb) cb.checked = !!t.enabled; if(st) st.textContent = t.enabled ? '文字起こし: ON' : '文字起こし: OFF'; } } }catch(e){}
     }catch(e){}
   }
 

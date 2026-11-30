@@ -52,9 +52,12 @@
       const states = [
         data.running && 'バイパス中', data.muted && 'モニター消音',
         data.recording && '録音中', data.converting && 'MP3 変換中',
-        data.transcribing && '文字起こし中',
+        data.transcribing && !byId('settingsView').hidden && '文字起こし中',
       ];
       display('activitySummary', states.filter(Boolean).join(' · '));
+      byId('activityBar').hidden = !states.some(Boolean);
+      byId('quickRecord').hidden = !data.recording || !byId('audioView').hidden && !byId('settingsView').hidden;
+      byId('quickBypass').hidden = !data.running || !byId('audioView').hidden && !byId('settingsView').hidden;
       display('audioRuntimeError', [data.stream_error, data.record_error].filter(Boolean).join(' / '));
       byId('monitorMute').setAttribute('aria-pressed', String(data.muted));
       byId('startBtn').disabled = data.running;
