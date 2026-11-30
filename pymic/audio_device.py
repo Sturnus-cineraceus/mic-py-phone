@@ -96,7 +96,12 @@ def create_input_stream(device, samplerate, channels, dtype, callback):
 def create_stream(device, samplerate, channels, callback):
     if sd is None:
         raise RuntimeError("sounddevice not available")
+    host = sd.query_hostapis(sd.query_devices(device[1])["hostapi"])
+    options = {}
+    if "WASAPI" in host["name"].upper():
+        options["extra_settings"] = (None, sd.WasapiSettings(auto_convert=True))
     return sd.Stream(
+        **options,
         device=device,
         samplerate=samplerate,
         channels=channels,

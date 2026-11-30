@@ -8,7 +8,8 @@ sample-frame offsets from the beginning of each run. Callbacks run on the
 source worker; consumers must not retain mutable buffers shared with others.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import queue
 from contextlib import ExitStack
 import threading
 import time
@@ -126,7 +127,20 @@ class MicrophoneSource(AudioSource):
         resources = ExitStack()
         try:
             if self.bypass is not None:
-                self.bypass.attach_source(on_frame)
+                pending = queue.Queue(maxsize=8)
+
+                def enqueue(frame):
+                    # PortAudio owns the input block until the callback returns.
+                    if not pending.full():
+                        pending.put_nowait(
+                            replace(
+                                frame,
+                                samples=frame.samples.copy(),
+                                raw=frame.raw.copy(),
+                            )
+                        )
+
+                self.bypass.attach_source(enqueue)
                 subscribed = True
                 stream = self.bypass.stream
             else:
@@ -164,9 +178,17 @@ class MicrophoneSource(AudioSource):
                     callback=capture,
                 )
                 stream.start()
-            while not self._stop.wait(0.05):
+            while not self._stop.is_set():
                 if not stream.active:
                     raise RuntimeError("マイク入力が停止しました")
+                if subscribed:
+                    try:
+                        frame = pending.get(timeout=0.05)
+                    except queue.Empty:
+                        continue
+                    on_frame(frame)
+                else:
+                    self._stop.wait(0.05)
         except Exception as exc:
             error = exc
         finally:

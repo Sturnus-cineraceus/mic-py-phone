@@ -85,7 +85,8 @@ class Api:
         # Settings persistence
         self._settings_manager = SettingsManager()
         self._presets = PresetManager(self._settings_manager.settings_path)
-        self._apply_settings(self._settings_manager.load())
+        saved = self._settings_manager.load()
+        self._apply_settings(saved)
         self._logger = logging.getLogger(__name__)
         # current stream samplerate (set when bypass starts)
         self._current_samplerate = None
@@ -96,12 +97,16 @@ class Api:
             self._sink_mgr, self._collect_settings
         )
 
+        if saved.get("bypass_enabled") is True:
+            self.start_bypass()
+
     # Settings persistence API (called from JavaScript)
 
     def save_settings(self):
         """Save current settings to the user data directory."""
         try:
             settings = self._collect_settings()
+            settings["bypass_enabled"] = self.is_running()["running"]
             self._settings_manager.save(settings)
             return {
                 "ok": True,
