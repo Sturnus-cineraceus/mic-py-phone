@@ -42,22 +42,29 @@ python -m pymic
 
 ## Windows ビルドとテスト
 
-Windows x64、Python 3.14、Microsoft Edge WebView2 Runtime を使います。
-仮想環境の Python で依存関係を導入します。
+Windows x64、Python 3.14、Git、Microsoft Edge WebView2 Runtime を使います。
+リポジトリのルートで PowerShell を開き、仮想環境を作成して依存関係を導入します。
+文字起こし機能を含む配布版を作る手順は次のとおりです。
 
 ```powershell
+python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-asr.txt
-.\build_tools\check.ps1 -Browser
+.\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python build_dist.py --mode both
 ```
 
-`check.ps1` は Ruff と pytest を実行します。
+ビルドには FFmpeg の ZIP を取得するインターネット接続が必要です。
+取得済みの ZIP を使う場合は、最後のコマンドに `--ffmpeg-archive C:\path\to\ffmpeg.zip` を追加します。
+保存済みの `build/ffmpeg/release-essentials.zip` がある場合も再利用されます。
+
+追加の検査は `.\build_tools\check.ps1` で実行でき、Ruff と pytest を実行します。
 `-Browser` を付けると Chromium を `build/playwright/` に導入し、モック API を使う Playwright テストも実行します。
 既存の Chromium は環境変数 `PYMIC_TEST_BROWSER` で指定できます。
 `-Build` を追加すると検査の後にビルドします。
 通常の pytest は物理デバイスや認識モデルを使いません。
 
 配布形式は `dist/pymic/pymic.exe` と `dist/pymic-portable.exe` です。
+ビルド時に既存の同名配布物が置き換えられるため、その中に残したい設定やデータがある場合は先に別の場所へ移してください。
 `--mode onedir` と `--mode onefile` で片方を選べます。
 文字起こし機能を省いたビルドには `--without-asr` を付けます。
 配布版では起動した EXE の隣に設定、ログ、導入済みモデルを保存します。

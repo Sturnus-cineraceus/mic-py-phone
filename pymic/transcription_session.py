@@ -168,7 +168,9 @@ class TranscriptionSession:
                 )
             if reason == "error":
                 self.error = str(error) or "音声入力に失敗しました"
-                logging.getLogger(__name__).error("音声入力に失敗しました: %s", self.error)
+                logging.getLogger(__name__).error(
+                    "音声入力に失敗しました: %s", self.error
+                )
             self._source_done.set()
 
         try:
