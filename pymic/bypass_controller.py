@@ -131,13 +131,14 @@ class BypassController:
             start = perf_counter_ns()
             try:
                 processed = pipeline.process_frame(indata)
+                output = processed if pipeline.adjustments_enabled else indata
                 if self.muted:
                     outdata.fill(0)
                 elif input_channels == 1:
-                    outdata[:] = processed
+                    outdata[:] = output
                 else:
                     common = min(input_channels, output_channels)
-                    outdata[:, :common] = processed[:, :common]
+                    outdata[:, :common] = output[:, :common]
                     outdata[:, common:] = 0
                 self.sink_mgr.dispatch(processed)
                 listener = self._source_listener

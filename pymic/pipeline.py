@@ -115,6 +115,10 @@ class BypassPipeline:
                 self._pending if self._pending is not None else self.settings
             )
 
+    @property
+    def adjustments_enabled(self):
+        return bool(self._active_stages) or self.gain != 1.0
+
     def process_frame(self, frames):
         if frames is None:
             return frames
