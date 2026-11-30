@@ -40,3 +40,16 @@ for (const [id, action] of Object.entries({
   recBtn: startRecording, recStopBtn: stopRecording, quickRecord: stopRecording,
   saveBtn: saveSettings, loadBtn: loadSettings, resetBtn: resetSettings,
 })) element(id).addEventListener('click', action);
+
+async function loadBuildInfo() {
+  try {
+    const info = await window.pywebview.api.get_build_info();
+    const dev = info.build_type === 'development' ? ` (dev${info.git_commit ? ', ' + info.git_commit.slice(0, 7) : ''})` : '';
+    element('appVersion').textContent = `PyMic v${info.application_version}${dev}`;
+    element('buildInfo').textContent = JSON.stringify(info, null, 2);
+  } catch (error) {
+    element('appVersion').textContent = 'バージョン情報を取得できません';
+  }
+}
+if (window.pywebview && window.pywebview.api) loadBuildInfo();
+else window.addEventListener('pywebviewready', loadBuildInfo, {once: true});

@@ -172,3 +172,17 @@ python -m pymic
 ## 拡張開発
 
 ソース、音声処理段、Sink、文字起こしエンジンの実装例は [拡張契約](docs/extension-contracts.md) を参照してください。
+
+## バージョン管理と配布
+
+SemVer を採用し、リリースごとにルートの `VERSION` を更新します。0.x.x では互換性の変更もあり得ます。コミットやビルドによる自動更新は行いません。変更内容は `CHANGELOG.md` の Unreleased に記録し、リリース時に該当バージョンへ移します。公開日が未確定の場合は記載しません。
+
+Git タグは `v0.2.0`、`v0.2.1`、`v0.3.0` のように VERSION の先頭に `v` を付けます。ビルド対象の HEAD に一致するタグがあり、追跡対象および未追跡の変更がない場合のみ release、それ以外や Git 情報を取得できない場合は development です。コミット ID、dirty 状態、UTC ビルド日時、依存ライブラリの情報をビルド時に保存します。ソース実行時は現在の Git 状態を取得します。
+
+通常のビルド出力を保ったままバージョン付き配布物を作るには、Windows x64 で次を実行します。
+
+```powershell
+.\.venv\Scripts\python build_dist.py --mode both --distribution
+```
+
+`dist/pymic-<VERSION>-windows-x64.zip` と `dist/pymic-<VERSION>-portable.exe` が生成されます。既存の同名ファイルは置き換えられます。配布物のファイル名はリリース判定を意味しません。正式版を作るには、VERSION と CHANGELOG の変更をコミットし、対応するタグを作成してからクリーンな状態でビルドしてください。

@@ -6,6 +6,7 @@ import webview
 from .api import Api
 from .desktop import DesktopControls
 from .model_manager import application_directory
+from .version import get_build_info
 
 
 def _configure_logging():
@@ -42,6 +43,7 @@ def _configure_logging():
 def main():
     # configure logging early so modules can log failures to file
     _configure_logging()
+    logging.getLogger(__name__).info("Application build: %s", get_build_info())
 
     # web directory lives at repository root; go up one level from this package
     html_path = Path(__file__).parent.parent / "web" / "index.html"

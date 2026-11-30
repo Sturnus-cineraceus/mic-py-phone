@@ -10,7 +10,6 @@ from importlib import metadata as package_metadata
 import sys
 import queue
 import struct
-import subprocess
 import threading
 from time import monotonic
 import uuid
@@ -19,6 +18,7 @@ import numpy as np
 from scipy.io import wavfile
 
 from .settings_manager import write_json_atomic
+from .version import get_build_info
 
 
 def now():
@@ -102,31 +102,17 @@ class DiagnosticSession:
         self.path = Path(root) / identity
         self.path.mkdir(parents=True, exist_ok=False)
         (self.path / ".gitignore").write_text("*\n", encoding="utf-8")
-        try:
-            commit = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"],
-                timeout=2,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                cwd=Path(__file__).resolve().parent.parent,
-            ).strip()
-        except (OSError, subprocess.SubprocessError):
-            commit = None
-        if getattr(sys, "frozen", False):
-            try:
-                commit = json.loads(
-                    (Path(sys._MEIPASS) / "build-info.json").read_text(encoding="utf-8")
-                )["git_commit"]
-            except (OSError, ValueError, KeyError):
-                commit = None
+        build_info = get_build_info()
         self.manifest = dict(
             schema=1,
             id=identity,
             started=now(),
             ended=None,
             state="incomplete",
-            application_version="0+" + commit[:12] if commit else "unknown",
-            git_commit=commit,
+            application_version=build_info["application_version"],
+            git_commit=build_info.get("git_commit"),
+            git_dirty=build_info.get("git_dirty"),
+            build_type=build_info.get("build_type"),
             platform=platform.platform(),
             python=platform.python_version(),
             cpu=platform.processor(),

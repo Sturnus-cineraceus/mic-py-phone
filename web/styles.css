@@ -89,3 +89,5 @@ summary { font-weight:600; cursor:pointer }
   .brand { font-size:18px }
   button.primary { min-width:60px }
 }
+
+#buildInfo { white-space: pre-wrap; overflow-wrap: anywhere; }

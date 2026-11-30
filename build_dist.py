@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 
+from pymic.version import read_version, make_build_info, SEMVER
+
 from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
 
 
@@ -153,6 +155,37 @@ def installed_versions(packages):
     return versions
 
 
+def distribution_name(version, mode):
+    if not SEMVER.fullmatch(version):
+        raise ValueError("Invalid SemVer")
+    return (
+        f"pymic-{version}-windows-x64.zip"
+        if mode == "onedir"
+        else f"pymic-{version}-portable.exe"
+    )
+
+
+def windows_version_resource(version, filename):
+    match = SEMVER.fullmatch(version)
+    if not match:
+        raise ValueError("Invalid SemVer")
+    numbers = tuple(map(int, match.group(1, 2, 3))) + (0,)
+    if any(n > 65535 for n in numbers):
+        raise ValueError("Windows version components must not exceed 65535")
+    numeric = ".".join(map(str, numbers))
+    strings = {
+        "ProductName": "PyMic",
+        "FileDescription": "PyMic",
+        "FileVersion": numeric,
+        "ProductVersion": version,
+        "OriginalFilename": filename,
+    }
+    entries = ",\n".join(
+        f"StringStruct({key!r}, {value!r})" for key, value in strings.items()
+    )
+    return f"""VSVersionInfo(ffi=FixedFileInfo(filevers={numbers!r}, prodvers={numbers!r}, mask=0x3f, flags=0, OS=0x40004, fileType=0x1, subtype=0, date=(0, 0)), kids=[StringFileInfo([StringTable('040904B0', [{entries}])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
+
+
 def build(mode, binary, notices, asr):
     from PyInstaller.archive.readers import CArchiveReader
 
@@ -161,18 +194,21 @@ def build(mode, binary, notices, asr):
     dist = ROOT / "dist"
     work.mkdir(parents=True, exist_ok=True)
     info = work / "build-info.json"
+    version = read_version()
     info.write_text(
         json.dumps(
-            dict(
-                versions=installed_versions(
-                    (*APP_PACKAGES, *(ASR_PACKAGES if asr else ()))
-                ),
-                git_commit=subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-                ).strip(),
-            )
+            make_build_info(
+                version,
+                installed_versions((*APP_PACKAGES, *(ASR_PACKAGES if asr else ()))),
+            ),
+            ensure_ascii=False,
+            indent=2,
         ),
         encoding="utf-8",
+    )
+    resource = work / f"version-{mode}.txt"
+    resource.write_text(
+        windows_version_resource(version, f"{name}.exe"), encoding="utf-8"
     )
     command = [
         sys.executable,
@@ -183,6 +219,8 @@ def build(mode, binary, notices, asr):
         "--noupx",
         "--windowed",
         f"--{mode}",
+        "--version-file",
+        str(resource),
         "--name",
         name,
         "--specpath",
@@ -197,6 +235,8 @@ def build(mode, binary, notices, asr):
         f"{notices}:licenses",
         "--add-data",
         f"{info}:.",
+        "--add-data",
+        f"{ROOT / 'VERSION'}:.",
         "--add-binary",
         f"{binary}:.",
         "--additional-hooks-dir",
@@ -225,6 +265,7 @@ def build(mode, binary, notices, asr):
         ]
     audit_names(names, asr)
     print(f"Audited {len(names)} entries: {exe}", flush=True)
+    return folder if mode == "onedir" else exe
 
 
 def main():
@@ -232,9 +273,22 @@ def main():
     parser.add_argument("--mode", choices=("onedir", "onefile", "both"), default="both")
     parser.add_argument("--ffmpeg-archive", type=Path)
     parser.add_argument("--without-asr", action="store_true")
+    parser.add_argument(
+        "--distribution",
+        action="store_true",
+        help="Create versioned distribution artifacts",
+    )
     args = parser.parse_args()
+    version = read_version()
     if sys.platform != "win32":
         parser.error("Windows build requires Windows")
+    if args.distribution and (
+        sys.maxsize <= 2**32
+        or __import__("platform").machine().lower() not in ("amd64", "x86_64")
+    ):
+        parser.error(
+            "Versioned Windows x64 distributions require an x64 Python environment"
+        )
     asr = not args.without_asr
     if asr:
         try:
@@ -247,7 +301,19 @@ def main():
     notices = ROOT / "build" / "packaging" / ("notices-asr" if asr else "notices-core")
     collect_notices(notices, ffmpeg, release, asr)
     for mode in ("onedir", "onefile") if args.mode == "both" else (args.mode,):
-        build(mode, binary, notices, asr)
+        artifact = build(mode, binary, notices, asr)
+        if args.distribution:
+            destination = ROOT / "dist" / distribution_name(version, mode)
+            if mode == "onedir":
+                shutil.make_archive(
+                    str(destination.with_suffix("")),
+                    "zip",
+                    root_dir=artifact.parent,
+                    base_dir=artifact.name,
+                )
+            else:
+                shutil.copy2(artifact, destination)
+            print(f"Distribution: {destination}")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,11 @@ HAS_PEDALBOARD = all(
 
 
 class Api:
+    def get_build_info(self):
+        from .version import get_build_info
+
+        return get_build_info()
+
     """Audio bypass API: list/select devices and start/stop a direct input->output passthrough."""
 
     def __init__(self):
