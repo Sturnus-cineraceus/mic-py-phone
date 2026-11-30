@@ -1,7 +1,9 @@
+import threading
 import time
 import wave
 
 import numpy as np
+import pytest
 
 from pymic.audio_sources import AudioFileSource
 from pymic.transcription import (
@@ -74,3 +76,59 @@ def test_gap_preserves_original_timestamps():
         (0.0, 0.03),
         (1.0, 1.03),
     ]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_worker_consumes_audio_during_inference(cancel):
+    inference_started = threading.Event()
+    release_inference = threading.Event()
+    second_utterance_read = threading.Event()
+    frames_read = 0
+
+    def is_speech(frame):
+        nonlocal frames_read
+        frames_read += 1
+        if frames_read == 36:
+            second_utterance_read.set()
+        return bool(frame[0])
+
+    class BlockingEngine(MockTranscriptionEngine):
+        calls = 0
+
+        def transcribe(self, samples, language):
+            self.calls += 1
+            if self.calls == 1:
+                inference_started.set()
+                assert release_inference.wait(5)
+            return super().transcribe(samples, language)
+
+    engine = BlockingEngine()
+    worker = TranscriptionWorker(
+        lambda: engine,
+        16000,
+        max_queue=1,
+        detector_factory=lambda: UtteranceDetector(is_speech),
+    )
+    utterance = np.zeros(18 * 480, dtype=np.float32)
+    utterance[:480] = 0.5
+    worker.start()
+    try:
+        assert worker.submit(utterance)
+        assert inference_started.wait(2)
+        assert worker.submit(utterance)
+        assert second_utterance_read.wait(2)
+        assert worker.dropped == 0
+        worker.finish(cancel=cancel)
+    finally:
+        release_inference.set()
+        assert worker.stop(5)
+
+    assert engine.closed
+    assert worker.error is None
+    if cancel:
+        assert worker.state == "cancelled"
+        assert engine.calls == 1
+        assert not worker.results
+    else:
+        assert engine.calls == 2
+        assert [segment.start for segment in worker.results] == [0.0, 0.54]

@@ -363,11 +363,87 @@ class TranscriptionWorker:
             return not self._thread.is_alive()
         return True
 
+    def _record_error(self, exc, utterance_id=None):
+        with self._lock:
+            if self.error is not None:
+                return
+            self.error = str(exc) or type(exc).__name__
+            self._accepting = False
+        if self.diagnostics:
+            self.diagnostics.emit(
+                "recognition_error", utterance_id=utterance_id, error=self.error
+            )
+
+    def _recognize(self, engine, uid, base, audio):
+        diag = self.diagnostics
+        if diag:
+            diag.emit("recognition_started", utterance_id=uid, audio_samples=len(audio))
+        inference_start = perf_counter()
+        inference_wall = now()
+        result_count = 0
+        limit = len(audio) / 16000
+        for begin, end, text, *language in engine.transcribe(audio, self.language):
+            if self._cancel.is_set() or self.error is not None:
+                return
+            segments = getattr(engine, "last_segments", None)
+            segment = TranscriptSegment(
+                base + max(0, min(begin, limit)),
+                base + max(0, min(max(end, begin), limit)),
+                text,
+                language[0] if language else self.language,
+                utterance_id=uid,
+                diagnostics=segments[-1] if segments else None,
+            )
+            result_count += 1
+            if self.on_result is None:
+                self.results.append(segment)
+            else:
+                self.on_result(segment)
+        if diag:
+            segments = getattr(engine, "last_segments", None)
+            diag.emit(
+                "recognition",
+                utterance_id=uid,
+                inference_started=inference_wall,
+                inference_ended=now(),
+                inference_seconds=perf_counter() - inference_start,
+                returned_segments=len(segments)
+                if segments is not None
+                else result_count,
+                emitted_segments=result_count,
+                info=getattr(engine, "last_info", None),
+                segments=segments,
+            )
+
+    def _run_inference(self, engine, pending, capture_done):
+        uid = None
+        try:
+            while not self._cancel.is_set() and self.error is None:
+                try:
+                    uid, base, audio = pending.get(timeout=0.05)
+                except queue.Empty:
+                    if capture_done.is_set() and pending.empty():
+                        break
+                    continue
+                if self._cancel.is_set() or self.error is not None:
+                    break
+                self.state = "recognizing"
+                self._recognize(engine, uid, base, audio)
+                self.state = "listening"
+        except Exception as exc:
+            self._record_error(exc, uid)
+
     def _run(self):
-        engine = None
+        engine = inference_thread = None
+        diag = self.diagnostics
+        expected = None
+        # Long inference can build a backlog of complete utterances. Bound its
+        # memory use and apply backpressure only when that backlog is full.
+        pending = queue.Queue(maxsize=16)
+        capture_done = threading.Event()
         try:
             engine = self.engine_factory()
-            if self.diagnostics and hasattr(engine, "model"):
+            if diag and hasattr(engine, "model"):
                 defaults = {
                     name: parameter.default
                     for name, parameter in inspect.signature(
@@ -380,15 +456,13 @@ class TranscriptionWorker:
                     beam_size=5,
                     condition_on_previous_text=False,
                 )
-                self.diagnostics.emit("engine_parameters", parameters=defaults)
+                diag.emit("engine_parameters", parameters=defaults)
             detector = self.detector_factory()
-            self.state = "listening"
             resampler = StreamingResampler(self.samplerate)
             expected = 0
             offset = 0.0
             asr_position = 0
             utterance_number = 0
-            diag = self.diagnostics
 
             def configure_detector():
                 if diag and diag.detailed and hasattr(detector, "on_frame"):
@@ -409,7 +483,7 @@ class TranscriptionWorker:
                 asr_position += len(samples)
                 return detector.feed(samples)
 
-            def recognize(utterances):
+            def queue_utterances(utterances):
                 nonlocal utterance_number
                 for start, audio in utterances:
                     utterance_number += 1
@@ -430,84 +504,46 @@ class TranscriptionWorker:
                             source_rate=self.samplerate,
                             **detail,
                         )
-                    if self._cancel.is_set():
+                    while not self._cancel.is_set() and self.error is None:
+                        try:
+                            pending.put((uid, base, audio), timeout=0.05)
+                            break
+                        except queue.Full:
+                            continue
+                    else:
                         return
-                    self.state = "recognizing"
-                    self.current_utterance_id = uid
-                    if diag:
-                        diag.emit(
-                            "recognition_started",
-                            utterance_id=uid,
-                            audio_samples=len(audio),
-                        )
-                    inference_start = perf_counter()
-                    inference_wall = now()
-                    result_count = 0
-                    for begin, end, text, *language in engine.transcribe(
-                        audio, self.language
-                    ):
-                        if self._cancel.is_set():
-                            return
-                        base = offset + start
-                        limit = len(audio) / 16000
-                        segment = TranscriptSegment(
-                            base + max(0, min(begin, limit)),
-                            base + max(0, min(max(end, begin), limit)),
-                            text,
-                            language[0] if language else self.language,
-                            utterance_id=uid,
-                            diagnostics=(
-                                getattr(engine, "last_segments", [None])[-1]
-                                if getattr(engine, "last_segments", None)
-                                else None
-                            ),
-                        )
-                        result_count += 1
-                        if self.on_result is None:
-                            self.results.append(segment)
-                        else:
-                            self.on_result(segment)
-                    if diag:
-                        diag.emit(
-                            "recognition",
-                            utterance_id=uid,
-                            inference_started=inference_wall,
-                            inference_ended=now(),
-                            inference_seconds=perf_counter() - inference_start,
-                            returned_segments=len(getattr(engine, "last_segments", []))
-                            if hasattr(engine, "last_segments")
-                            else result_count,
-                            emitted_segments=result_count,
-                            info=getattr(engine, "last_info", None),
-                            segments=getattr(engine, "last_segments", None),
-                        )
-                    self.state = "listening"
 
             def flush(reason="flush"):
-                recognize(feed(resampler.flush()))
-                recognize(
+                queue_utterances(feed(resampler.flush()))
+                queue_utterances(
                     detector.flush(reason)
                     if isinstance(detector, UtteranceDetector)
                     else detector.flush()
                 )
 
-            while not self._cancel.is_set():
+            self.state = "listening"
+            inference_thread = threading.Thread(
+                target=self._run_inference,
+                args=(engine, pending, capture_done),
+                daemon=True,
+            )
+            inference_thread.start()
+            while not self._cancel.is_set() and self.error is None:
                 try:
                     position, block, queued = self.queue.get(timeout=0.05)
-                    self.queue_wait_ms = max(
-                        self.queue_wait_ms, (perf_counter() - queued) * 1000
-                    )
                 except queue.Empty:
-                    if not self._accepting:
+                    if not self._accepting and self.queue.empty():
                         break
                     continue
+                wait_ms = (perf_counter() - queued) * 1000
+                self.queue_wait_ms = max(self.queue_wait_ms, wait_ms)
                 if diag and diag.detailed:
                     diag.emit(
                         "input",
                         position=position,
                         samples=len(block),
                         samplerate=self.samplerate,
-                        queue_wait_ms=(perf_counter() - queued) * 1000,
+                        queue_wait_ms=wait_ms,
                         **audio_stats(block),
                     )
                 if position != expected:
@@ -527,38 +563,35 @@ class TranscriptionWorker:
                 expected = position + len(block)
                 mono = block.mean(axis=1) if block.ndim > 1 else block
                 for samples in resampler.feed(mono):
-                    recognize(feed(samples))
-            if not self._cancel.is_set():
+                    queue_utterances(feed(samples))
+            if not self._cancel.is_set() and self.error is None:
                 flush(getattr(self, "flush_reason", "eof_or_stop"))
         except Exception as exc:
-            self.error = str(exc)
-            if self.diagnostics:
-                self.diagnostics.emit(
-                    "recognition_error",
-                    utterance_id=getattr(self, "current_utterance_id", None),
-                    error=self.error,
-                )
+            self._record_error(exc)
         finally:
-            if self.diagnostics:
-                self.diagnostics.emit(
-                    "worker_finished",
-                    cancelled=self._cancel.is_set(),
-                    submitted_end_sample=self._position,
-                    processed_end_sample=locals().get("expected"),
-                    dropped_blocks=self.dropped,
-                    error=self.error,
-                )
             self.finish()
+            capture_done.set()
+            if inference_thread is not None and inference_thread.ident is not None:
+                inference_thread.join()
             try:
                 if engine is not None:
                     engine.close()
             except Exception as exc:
-                self.error = self.error or str(exc)
+                self._record_error(exc)
             while not self.queue.empty():
                 self.queue.get_nowait()
+            if diag:
+                diag.emit(
+                    "worker_finished",
+                    cancelled=self._cancel.is_set(),
+                    submitted_end_sample=self._position,
+                    processed_end_sample=expected,
+                    dropped_blocks=self.dropped,
+                    error=self.error,
+                )
             self.state = (
                 "error"
-                if self.error
+                if self.error is not None
                 else "cancelled"
                 if self._cancel.is_set()
                 else "stopped"
