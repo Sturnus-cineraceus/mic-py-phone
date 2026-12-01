@@ -4,7 +4,7 @@ Live Subtitle Generator の Windows x64 版を GitHub Releases で無償配布�
 ローカルでのビルド方法は [README](../README.md)、機能の確認方法は [テストと検証](testing.md) を参照する。
 
 **現行の 0.6.0 開発ビルドは公開保留。**
-PyAV 内の FFmpeg のライセンス表示とリンク構成が一致せず、複数のネイティブ部品の対応ソースまたは再配布権が未確定である。
+PyAV 内の FFmpeg は GPLv3 の条件で配布するための資材の確認が必要で、ほかのネイティブ部品にも対応ソースまたは再配布権が未確定のものがある。
 両形式の配布物から作業環境の絶対パスも検出した。
 
 ## 判定と検査対象
@@ -119,28 +119,45 @@ codec の特許については配布対象地域と方式に応じた確認が�
 
 ### PyAV 19.0.2 と共有版 FFmpeg
 
-**確認済み。** `av` の Python 側の通知は BSD-3-Clause。
-インストール記録の wheel タグは `cp312-abi3-win_amd64` で、PyPI に同名の公開 wheel と sdist がある。
-成果物の DLL から直接取得した FFmpeg の版は 9.0.2、`avutil_license()` は `LGPL version 3 or later`。
-`avutil_configuration()` には `--disable-static --enable-shared --enable-version3 --enable-libx264 --enable-libx265` があり、`--enable-gpl` と `--enable-nonfree` はない。
-`avcodec` の PE import は x264 および x265 を指している。 [PyAV 19.0.2](https://pypi.org/project/av/19.0.2/#files) [FFmpeg 9.0.2 のライセンス](https://github.com/FFmpeg/FFmpeg/blob/n9.0.2/LICENSE.md)
+**確認済み。** 0.6.0 の梱包修正後に再生成した onedir と onefile の PyAV 拡張 50 本と共有 DLL 23 本は、PyPI の `av-19.0.2-cp312-abi3-win_amd64.whl` とバイト単位で一致した。
+wheel の SHA-256 は `3ce5a1d7b916d13c16ac58f1756f0fee4af2d53f02bc1403e18550b50d375a22` で、PyPI と GitHub Release の公表値に一致する。
+Python バインディングには BSD-3-Clause の通知が収録されている。 [PyPI](https://pypi.org/project/av/19.0.2/#av-19.0.2-cp312-abi3-win_amd64.whl) [GitHub Release](https://github.com/PyAV-Org/PyAV/releases/tag/v19.0.2)
+
+PyAV 19.0.2 の取得設定は FFmpeg ベンダービルド `9.0.2-1` を指定する。
+Windows x64 アーカイブの SHA-256 は `add88a2e31f63be16f4ba671862770f7f9313de2f8d2967b1eade4c18bf4b093`。
+wheel 内の DLL 23 本すべてで、元のアーカイブの DLL と PE のコードセクションが一致した。
+8 本はファイル全体が一致し、残る 15 本を含め import 名は delvewheel のサフィックスを除いた状態で一致した。
+wheel の `DELVEWHEEL` 記録は 1.13.2 による DLL の取り込みを示す。 [PyAV の取得設定](https://github.com/PyAV-Org/PyAV/blob/v19.0.2/scripts/ffmpeg-latest.json) [ベンダーの配布元](https://github.com/PyAV-Org/pyav-ffmpeg/releases/tag/9.0.2-1)
+
+成果物の FFmpeg 9.0.2 は `--enable-version3 --enable-libx264 --enable-libx265` を有効にしており、`avutil_license()` は `LGPL version 3 or later` を返す。
+ベンダーの `ffmpeg.patch` は `configure` 内で x264 と x265 を GPL 用リストから version3 用リストへ移し、`--enable-gpl` を指定せずにリンクできるようにしている。
+このパッチが変更するのは FFmpeg の構成チェックである。
+両 codec の該当ソースのヘッダーには GPLv2-or-later が明記されている。
+上流の議論では商用許諾の選択肢も挙げられているが、この wheel を再配布する際に使える具体的な許諾文は確認できない。 [ベンダーのパッチ](https://github.com/PyAV-Org/pyav-ffmpeg/blob/9.0.2-1/patches/ffmpeg.patch) [FFmpeg 9.0.2 のライセンス説明](https://github.com/FFmpeg/FFmpeg/blob/n9.0.2/LICENSE.md) [PyAV の上流議論](https://github.com/PyAV-Org/PyAV/issues/2270)
 
 | 成果物にある DLL または検出した組み込み | 実体で観測した版 | 上流の許諾とソース取得先 |
 | --- | --- | --- |
-| avcodec、avdevice、avfilter、avformat、avutil、swresample、swscale | FFmpeg 9.0.2。ABI 63.1.102、63.1.102、12.1.102、63.1.102、61.1.102、7.1.102、10.1.102 | [FFmpeg n9.0.2 のソース](https://github.com/FFmpeg/FFmpeg/tree/n9.0.2)、[PyAV の FFmpeg ビルド候補](https://github.com/PyAV-Org/pyav-ffmpeg) |
-| libx264、libx265 | x264 core 165、x265 ABI 217、`4.3+1-e9b8812` | GPLv2 系または別途商用許諾。 [x264](https://www.videolan.org/developers/x264.html) [x265](https://bitbucket.org/multicoreware/x265_git/) |
+| avcodec、avdevice、avfilter、avformat、avutil、swresample、swscale | FFmpeg 9.0.2。ABI 63.1.102、63.1.102、12.1.102、63.1.102、61.1.102、7.1.102、10.1.102 | [FFmpeg n9.0.2 のソース](https://github.com/FFmpeg/FFmpeg/tree/n9.0.2) [該当するベンダーのビルド](https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.0.2-1) |
+| libx264、libx265 | x264 core 165、ソース `b35605ace3ddf7c1a5d67a2eb553f034aef41d55`。x265 ソース 4.3、ABI 217、実行時表示 `4.3+1-e9b8812`。 | 両ソースのヘッダーで GPL-2.0-or-later を確認。x265 にはベンダーのパッチがある。 [入力とハッシュ](https://github.com/PyAV-Org/pyav-ffmpeg/blob/9.0.2-1/scripts/pkg.py) [x265 パッチ](https://github.com/PyAV-Org/pyav-ffmpeg/blob/9.0.2-1/patches/x265.patch) |
 | libdav1d、libopus、libvpx | 1.5.4、1.6.1、1.17.0 | BSD 系。libvpx の特許許諾文も確認する。 [dav1d](https://code.videolan.org/videolan/dav1d) [Opus](https://github.com/xiph/opus) [libvpx](https://chromium.googlesource.com/webm/libvpx/) |
-| libSvtAv1Enc、libvmaf、libvpl | 4.2.0、3.2.0、libvpl の版は未確認 | 上流は順に BSD-3-Clause と AOM 特許許諾、BSD+Patent、MIT。 [SVT-AV1](https://gitlab.com/AOMediaCodec/SVT-AV1) [VMAF](https://github.com/Netflix/vmaf) [libvpl](https://github.com/intel/libvpl) |
+| libSvtAv1Enc、libvmaf、libvpl | SVT-AV1 4.2.0、VMAF のソース 3.2.1 と実行時表示 3.2.0、libvpl のソース 2.16.0 | 順に BSD-3-Clause と AOM 特許許諾、BSD-2-Clause-Patent、MIT。VMAF の表示値は当該ビルドログにも現れる。 [入力とハッシュ](https://github.com/PyAV-Org/pyav-ffmpeg/blob/9.0.2-1/scripts/pkg.py) [ビルド記録](https://github.com/PyAV-Org/pyav-ffmpeg/actions/runs/35461333227/job/105945672070) |
 | libwebp、libwebpmux、libsharpyuv | 1.6.0、1.6.0、0.4.2 | BSD 系。特許許諾文も確認する。 [libwebp](https://chromium.googlesource.com/webm/libwebp/) |
-| libiconv、zlib | libiconv の版は未確認、zlib 1.3.2 | 上流の libiconv ライブラリは LGPL、zlib は Zlib。 [GNU libiconv](https://www.gnu.org/software/libiconv/) [zlib](https://github.com/madler/zlib/tree/v1.3.2) |
-| libgcc_s_seh、libstdc++、libwinpthread | GCC 16.1.0 MSYS2 Rev5 の文字列を複数の関連 DLL で検出。各ランタイムの厳密なパッケージ版は未確認 | GCC ランタイム例外の適用、MinGW-w64 の通知とパッケージの差分を照合する。 [GCC 例外](https://www.gnu.org/licenses/gcc-exception-3.1.html) [MinGW-w64](https://github.com/mingw-w64/mingw-w64/tree/master/mingw-w64-libraries/winpthreads) |
-| avcodec 内の MP3 エンコーダー | `--enable-libmp3lame`、LAME の文字列あり。独立した LAME DLL は収録されていない。実装と版は未確認 | LAME または派生のビルド入力を識別する。 [LAME](https://lame.sourceforge.io/) [pyav-ffmpeg のレシピ候補](https://github.com/PyAV-Org/pyav-ffmpeg/blob/master/scripts/build-ffmpeg.py) |
+| libiconv、zlib | MSYS2 の libiconv 1.19-1、zlib 1.3.2-2 | libiconv ライブラリは LGPL、zlib は Zlib。 [MSYS2 のソース配布](https://repo.msys2.org/mingw/sources/) |
+| libgcc_s_seh、libstdc++、libwinpthread | MSYS2 の gcc-libs 16.1.0-5、libwinpthread 14.0.0.r92.g818fa6510-1 | GCC の許諾とランタイム例外、MinGW-w64 の含有コードの通知を保持する。 [GCC 例外](https://www.gnu.org/licenses/gcc-exception-3.1.html) [MSYS2 のソース配布](https://repo.msys2.org/mingw/sources/) |
+| avcodec 内の MP3 エンコーダー | ベンダーは LAME 派生の lamer 3.101.0 をビルドして静的に組み込む。 | 同版の LICENSE は LGPLv2.1。 [lamer 3.101.0](https://github.com/basswood-io/lamer/tree/v3.101.0) [ベンダーのビルドコード](https://github.com/PyAV-Org/pyav-ffmpeg/blob/9.0.2-1/scripts/cibuildpkg.py) |
 
-**対応が必要。** FFmpeg 上流は x264 と x265 を GPL 対象の外部ライブラリとして明示している。
-この wheel の LGPL 表示だけで再配布条件を判断できない。
-当該 wheel の公開 Windows ビルドについて、FFmpeg の実リビジョン、パッチ、configure の差分、両 codec の選択許諾、下位依存とビルドログを確認し、GPLv3 との両立と対応ソースの取得可能性を確定する。
-現在の上流レシピにある SVT-AV1 と VMAF の版は実測と異なるため、現在のレシピを当該 wheel に対応する証拠として使わない。
-成果物には `av` 本体の通知があるが、`av.libs` 用の FFmpeg と外部ライブラリの通知は集約されていない。 [FFmpeg 9.0.2 の構成スクリプト](https://github.com/FFmpeg/FFmpeg/blob/n9.0.2/configure) [PyAV の上流報告](https://github.com/PyAV-Org/PyAV/issues/2270)
+**対応が必要。** 現行 wheel は GPLv3 の条件で採用する候補とする。
+x264 と x265 の GPLv2-or-later から GPLv3 を選ぶことができる。
+公開前に、結合した FFmpeg に適用する GPLv3 と各部品の通知を配布物に明示し、LGPL の適用が残る部品についてはソースと差し替えまたは再結合の条件を扱う。
+wheel の同梱通知には `av` 本体の文書があり、`av.libs` 用の第三者通知一式は入っていない。
+現行配布物への採用は、下記のソースと通知を実際にリリースへ添付できることを条件とする。 [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) [GNU のライセンス分類](https://www.gnu.org/licenses/license-list.html)
+
+| 添付する資材 | 確認済みの入力と残る検証 |
+| --- | --- |
+| PyAV 本体と wheel の作成手順 | PyPI の 19.0.2 sdist、`v19.0.2` のタグ、delvewheel 1.13.2 のソースを取得した。PyAV の `setup.py` と `fetch-vendor.py`、wheel の `DELVEWHEEL` 記録を起点に、配布物に添付する Windows の再ビルド手順を確定して試す。 [PyAV ソース](https://github.com/PyAV-Org/PyAV/tree/v19.0.2) [delvewheel 1.13.2](https://pypi.org/project/delvewheel/1.13.2/#files) |
+| FFmpeg と codec のソース、パッチ、レシピ | `9.0.2-1` のビルドで使った `deps` を取得した。ジョブのログに現れる Windows x64 の入力 14 件（libpng 1.6.58、NVENC および AMF のヘッダーを含む）が `pkg.py` の SHA-256 と一致した。該当版の FFmpeg、x265、VPX、AMF などのパッチと Windows ビルドレシピを取得した。Actions の保存期間があるため、公開するソースは Release に保管する。 [ビルド実行](https://github.com/PyAV-Org/pyav-ffmpeg/actions/runs/35461333227) [対応するソースとパッチ](https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.0.2-1) |
+| MSYS2 の対応ソースと通知 | 同版の公式パッケージについて、gcc-libs の 2 本、libiconv、libwinpthread、zlib の DLL 計 5 本の PE コードセクションがベンダー版と一致した。対応する 4 パッケージのソース、MinGW-w64 CRT とヘッダー `14.0.0.r92.g818fa6510-1` のソース、`PKGBUILD` と公式パッケージの通知を取得した。 [Windows ビルドログ](https://github.com/PyAV-Org/pyav-ffmpeg/actions/runs/35461333227/job/105945672070) [MSYS2 ソース一覧](https://repo.msys2.org/mingw/sources/) |
+| DLL に対応する通知とソース案内 | FFmpeg と両 codec の GPL 本文、各外部ライブラリの著作権、許諾、該当する特許許諾やランタイム例外、部品別のソースへの対応表を `licenses/` と Release に添付する。録音用 FFmpeg 9.1 の通知とは個別に記載する。 |
 
 ### Pedalboard 0.9.26
 
@@ -188,12 +205,15 @@ faster-whisper 1.2.1 の同名資材を起点に Silero 上流のエクスポー
 
 ## 通知と対応ソース
 
-**対応が必要。** 現行処理は Analysis の入力ファイルをインストール記録と照合し、配布パッケージの名前と版、`.dist-info` 配下の通知を集める。
-この方法で収録した `THIRD-PARTY.txt` には、既知のネイティブ部品の独立した版や許諾が欠け、一部の Python パッケージはライセンス欄に説明文やプレースホルダーが入る。
-成果物の集約通知に CTranslate2、ONNX Runtime、tokenizers の個別ディレクトリがなく、ONNX Runtime の実ファイルの通知はパッケージ本体側にあった。
+**確認済み。** ビルドは Analysis の入力ファイルをインストール記録と照合し、配布パッケージの名前と版、`.dist-info` 配下の通知を集める。
+調査対象の 0.6.0 成果物では CTranslate2、ONNX Runtime、tokenizers の通知が不足していた。
+後続の梱包処理では Python のソースとキャッシュを通知から除き、ONNX Runtime の wheel 内の通知を収集する。
+CTranslate2 と tokenizers は wheel の通知が得られない場合に、版が一致する上流 LICENSE を収録する。
+これらの LICENSE は Python パッケージ本体の許諾を示す。 [通知の収集コード](../pymic/about.py) [配布スクリプト](../build_dist.py) [CTranslate2 4.9.1](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/LICENSE) [tokenizers 0.23.3](https://github.com/huggingface/tokenizers/blob/v0.23.3/LICENSE)
+
+**対応が必要。** `THIRD-PARTY.txt` には、既知のネイティブ部品の独立した版や許諾が欠け、一部の Python パッケージはライセンス欄に説明文やプレースホルダーが入る。
 NumPy の OpenBLAS 向け通知、PyAV の codec、PortAudio/ASIO、WebView2 SDK、Microsoft/NVIDIA/Intel の条件、Silero VAD、静的リンク成分を成果物に対応付けて追加する。
-収集処理は通知本文などの文書を対象にし、`__pycache__` や `.pyc` を除外する。
-適用ライセンスを確認した通知表と配布物の差分があれば公開を止める。 [通知の収集コード](../pymic/about.py) [配布スクリプト](../build_dist.py)
+適用ライセンスを確認した通知表と配布物の差分があれば公開を止める。
 
 GPLv3 第1条と第6条(d)を基準に、**対応ソース**を同じ Release から無償で取得できる形にする。
 ファイルごとにバイナリ名、版、ハッシュ、構成、選択した許諾、ビルド元のリビジョン、ソースアセット名を記載する。
@@ -316,7 +336,7 @@ Python 3.13 以前の分岐は [pythonnet 3.0.5](https://pypi.org/project/python
 
 ## 一般公開までの優先順位
 
-1. **公開可否の確定。** PyAV のライセンス表示とリンク構成の矛盾を解消し、Gyan FFmpeg と Pedalboard の対応ソースを揃える。cuDNN、Intel OpenMP、ASIO、MSVC/UCRT と WebView2 SDK は正確な出典と再配布条件を確定する。現構成で権利やソースを確保できない部品は、後続の改修で公開向けビルド構成を見直す。収録済み OpenSSL のセキュリティ修正の適用状況も確定する。
-2. **収録と通知の修正。** 通知収集からキャッシュを除外し、不要な開発用および異なるアーキテクチャのファイルを整理する。ネイティブ部品の実体、許諾、ソースの照合表とハッシュを作り、依存の固定とアーカイブ内のパス・認証情報検査を再現可能にする。
+1. **公開可否の確定。** PyAV 内の FFmpeg を GPLv3 の条件で配布するためのソースと通知を照合し、Windows での再ビルド手順を確認する。Gyan FFmpeg と Pedalboard の対応ソースを揃える。cuDNN、Intel OpenMP、ASIO、MSVC/UCRT と WebView2 SDK は正確な出典と再配布条件を確定する。現構成で権利やソースを確保できない部品は、後続の改修で公開向けビルド構成を見直す。収録済み OpenSSL のセキュリティ修正の適用状況も確定する。
+2. **収録と通知の修正。** 通知キャッシュと特定の開発用モジュールを除外したビルドに対して、残る開発用および異なるアーキテクチャのファイルの必要性を確認する。ネイティブ部品の実体、許諾、ソースの照合表とハッシュを作り、依存の固定とアーカイブ内のパス・認証情報検査を再現可能にする。
 3. **公開候補の検証。** タグ付きのクリーンな環境で再ビルドし、Python 未導入の Windows と音声機器で両形式を試す。通知のオフライン閲覧、脆弱性照会、署名なしの場合の警告を確認する。
 4. **公開作業。** 検証した候補、対応ソース、通知、チェックサムを同じ Release に添付し、配布元からダウンロードしたファイルと記録を照合する。

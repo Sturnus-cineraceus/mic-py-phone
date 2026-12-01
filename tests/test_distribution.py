@@ -6,6 +6,7 @@ import pytest
 from importlib import metadata
 
 from build_dist import audit_names, bundled_distributions, collect_notices
+from pymic.about import package_notice_files
 
 
 def test_packaging_audits_both_model_types_and_required_runtime():
@@ -37,20 +38,28 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         audit_names([f for f in files if not f.endswith("CHANGELOG.md")], asr=False)
     with pytest.raises(RuntimeError, match="CTranslate2"):
         audit_names(files, asr=True)
-    asr_files = [*files, "ctranslate2/_ext.pyd"]
+    asr_files = [
+        *files,
+        "ctranslate2/_ext.pyd",
+        "licenses/onnxruntime/LICENSE",
+        "_internal/licenses/onnxruntime/ThirdPartyNotices.txt",
+    ]
     silero = "faster_whisper/assets/silero_vad_v6.onnx"
     with pytest.raises(RuntimeError, match="Silero VAD asset"):
         audit_names(asr_files, asr=True)
     audit_names([*asr_files, f"_internal/{silero}"], asr=True)
     audit_names([*asr_files, silero], asr=True)
+    with pytest.raises(RuntimeError, match="ONNX Runtime notice"):
+        audit_names([*asr_files[:-1], silero], asr=True)
     for forbidden in (
         "models/small/model.bin",
         "faster_whisper/assets/silero.onnx",
         silero,
         "inputs/user.wav",
         "inputs/user.mp3",
+        "licenses/av/licenses/__pycache__/AUTHORS.cpython-314.pyc",
     ):
-        with pytest.raises(RuntimeError, match=forbidden):
+        with pytest.raises(RuntimeError, match=forbidden.lower()):
             audit_names([*files, forbidden], asr=False)
 
 
@@ -97,3 +106,32 @@ def test_notices_use_analyzed_files_and_skip_metadata_only_packages(
     assert (output / "selected/LICENSE").read_text(
         encoding="utf-8"
     ) == "selected MIT notice"
+
+
+def test_package_notices_exclude_code_and_include_onnxruntime_record(tmp_path):
+    info = tmp_path / "onnxruntime-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Name: onnxruntime\nVersion: 1.0\n", encoding="utf-8"
+    )
+    files = [
+        f"{info.name}/licenses/AUTHORS.rst",
+        f"{info.name}/licenses/AUTHORS.py",
+        f"{info.name}/licenses/__pycache__/AUTHORS.cpython-314.pyc",
+        "onnxruntime/LICENSE",
+        "onnxruntime/ThirdPartyNotices.txt",
+        "onnxruntime/capi/onnxruntime.dll",
+    ]
+    for name in files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    (info / "RECORD").write_text(
+        "".join(f"{name},,\n" for name in files), encoding="utf-8"
+    )
+    package = next(iter(metadata.distributions(path=[str(tmp_path)])))
+    assert set(dict(package_notice_files(package))) == {
+        "onnxruntime/licenses/AUTHORS.rst",
+        "onnxruntime/LICENSE",
+        "onnxruntime/ThirdPartyNotices.txt",
+    }

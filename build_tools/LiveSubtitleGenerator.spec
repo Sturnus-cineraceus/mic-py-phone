@@ -10,7 +10,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 root = Path(SPECPATH).resolve().parent
 sys.path.insert(0, str(root))
-from build_dist import bundled_distributions, collect_notices
+from build_dist import BUILD_ONLY_MODULES, bundled_distributions, collect_notices
 from pymic.version import make_build_info, read_version
 
 parser = argparse.ArgumentParser()
@@ -32,7 +32,7 @@ datas = [
     )
 ]
 binaries = [(args.ffmpeg_binary, "."), (str(root / "build/voice/pymic_voice.dll"), ".")]
-excludes = ["pytest", "matplotlib", "hf_xet"]
+excludes = [*BUILD_ONLY_MODULES, "matplotlib", "hf_xet"]
 if args.asr:
     datas += collect_data_files("faster_whisper")
     binaries += collect_dynamic_libs("ctranslate2")

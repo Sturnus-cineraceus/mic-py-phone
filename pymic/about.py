@@ -18,6 +18,11 @@ REPOSITORY = "https://github.com/Sturnus-cineraceus/mic-py-phone"
 APP_LICENSE_FILE = "live-subtitle-generator-LICENSE.txt"
 THIRD_PARTY_INDEX = "THIRD-PARTY.txt"
 
+# Some wheels register their notices under the import package in RECORD.
+PACKAGE_NOTICE_PATHS = {
+    "onnxruntime": {"onnxruntime/LICENSE", "onnxruntime/ThirdPartyNotices.txt"},
+}
+
 # Runtime distributions to look up when running from a source checkout.
 SOURCE_PACKAGES = (
     "anyio",
@@ -77,7 +82,13 @@ def package_license(package):
 
 def package_notice_files(package):
     name = package.metadata["Name"]
+    additional = PACKAGE_NOTICE_PATHS.get(name.lower(), ())
     for file in package.files or ():
+        if file.as_posix() in additional:
+            yield f"{name}/{file.name}", package.locate_file(file)
+            continue
+        if file.suffix.lower() in {".py", ".pyc", ".pyo"}:
+            continue
         if file.parts[0].endswith(".dist-info") and any(
             part.lower() == "licenses"
             or part.lower().startswith(("license", "copying", "notice"))

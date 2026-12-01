@@ -27,6 +27,8 @@ from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
 
 
 ROOT = Path(__file__).resolve().parent
+UPSTREAM_LICENSES = ROOT / "build_tools" / "licenses"
+BUILD_ONLY_MODULES = ("pytest", "_pytest", "wheel", "numpy._core._multiarray_tests")
 
 
 def bundled_distributions(entries):
@@ -65,7 +67,13 @@ def collect_notices(destination, ffmpeg, release, packages):
     ]
     for package in packages:
         rows.append(package_license(package))
-        for name, source in package_notice_files(package):
+        notices = dict(package_notice_files(package))
+        name = package.metadata["Name"].lower()
+        if name in {"ctranslate2", "tokenizers"} and not notices:
+            upstream = UPSTREAM_LICENSES / name / package.version / "LICENSE"
+            if upstream.is_file():
+                notices[f"{name}/LICENSE"] = upstream
+        for name, source in notices.items():
             target = destination / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
@@ -89,11 +97,16 @@ def audit_names(names, asr):
             ".pymic_data",
             ".venv",
             "tests",
+            "__pycache__",
             "logs",
             "recordings",
             "sessions",
         }
         or path.name == "model.bin"
+        or (
+            path.parts[-3:-1] == ("numpy", "_core")
+            and path.name.startswith("_multiarray_tests.")
+        )
         or path.suffix
         in {
             ".wav",
@@ -109,6 +122,8 @@ def audit_names(names, asr):
             ".pt",
             ".pth",
             ".part",
+            ".pyc",
+            ".pyo",
         }
     ]
     required = {
@@ -137,6 +152,12 @@ def audit_names(names, asr):
         missing.add("CTranslate2 binary extension")
     if asr and silero_paths.isdisjoint(paths):
         missing.add("Silero VAD asset")
+    if asr:
+        for notice in ("license", "thirdpartynotices.txt"):
+            if not any(
+                path.parts[-3:] == ("licenses", "onnxruntime", notice) for path in paths
+            ):
+                missing.add(f"ONNX Runtime notice: {notice}")
     if forbidden or missing:
         raise RuntimeError(
             f"Distribution audit failed. Unexpected: {forbidden}, missing: {sorted(missing)}"
@@ -213,6 +234,17 @@ def build(mode, binary, ffmpeg, release, asr):
     folder = dist / name
     exe = (folder if mode == "onedir" else dist) / f"{name}.exe"
     archive = CArchiveReader(str(exe))
+    python_modules = archive.open_embedded_archive("PYZ.pyz").toc
+    unexpected = sorted(
+        name
+        for name in python_modules
+        if any(
+            name == module or name.startswith(f"{module}.")
+            for module in BUILD_ONLY_MODULES
+        )
+    )
+    if unexpected:
+        raise RuntimeError(f"Unexpected build-only modules in PYZ: {unexpected}")
     names = list(archive.toc)
     if mode == "onedir":
         names += [
