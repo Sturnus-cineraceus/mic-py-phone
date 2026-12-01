@@ -122,6 +122,9 @@ def test_recording_controls_on_main_screen():
           }};
           window.connectPreferences = () => {
             window.pywebview.api.recording_preferences = async (action, value) => {
+              if (!['status', 'format', 'choose_directory', 'reset_directory'].includes(action)) {
+                return {error: '未対応の操作です'};
+              }
               if (action === 'format') preferences.format = value;
               if (action === 'choose_directory') preferences.directory = 'C:/recordings';
               if (action === 'reset_directory') preferences.directory = '';

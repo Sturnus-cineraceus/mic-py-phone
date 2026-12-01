@@ -66,7 +66,7 @@
     }
   });
 
-  async function refreshPreferences(action, value) {
+  async function refreshPreferences(action = 'status', value = null) {
     if (!window.pywebview?.api?.recording_preferences) return;
     preferences.disabled = true;
     const resetDirectory = byId('recordDirectoryReset');
