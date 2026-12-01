@@ -67,7 +67,7 @@
   });
 
   async function refreshPreferences(action, value) {
-    if (!api().recording_preferences) return;
+    if (!window.pywebview?.api?.recording_preferences) return;
     preferences.disabled = true;
     const resetDirectory = byId('recordDirectoryReset');
     try {
@@ -86,7 +86,7 @@
   format.addEventListener('change', () => refreshPreferences('format', format.value));
   byId('recordDirectory').addEventListener('click', () => refreshPreferences('choose_directory'));
   byId('recordDirectoryReset').addEventListener('click', () => refreshPreferences('reset_directory'));
-  if (window.pywebview?.api) refreshPreferences();
+  if (window.pywebview?.api?.recording_preferences) refreshPreferences();
   else window.addEventListener('pywebviewready', () => refreshPreferences(), {once: true});
 
   window.recording = {

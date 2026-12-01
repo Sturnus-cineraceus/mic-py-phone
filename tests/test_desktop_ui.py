@@ -119,13 +119,16 @@ def test_recording_controls_on_main_screen():
                 };
               });
             },
-            async recording_preferences(action, value) {
+          }};
+          window.connectPreferences = () => {
+            window.pywebview.api.recording_preferences = async (action, value) => {
               if (action === 'format') preferences.format = value;
               if (action === 'choose_directory') preferences.directory = 'C:/recordings';
               if (action === 'reset_directory') preferences.directory = '';
               return preferences;
-            },
-          }};
+            };
+            window.dispatchEvent(new Event('pywebviewready'));
+          };
         """)
         page.goto((Path(__file__).resolve().parents[1] / "web/index.html").as_uri())
         button = page.locator("#recordButton")
@@ -172,6 +175,11 @@ def test_recording_controls_on_main_screen():
         page.locator("#audioViewButton").click()
         playwright.expect(button).to_be_hidden()
         playwright.expect(page.get_by_label("入力マイク")).to_be_visible()
+        playwright.expect(page.get_by_label("録音形式")).to_be_disabled()
+        page.evaluate("connectPreferences()")
+        playwright.expect(page.locator("#recordDirectoryPath")).to_have_text(
+            "既定のフォルダー"
+        )
         page.get_by_label("録音形式").select_option("mp3")
         page.get_by_role("button", name="保存先を選択…").click()
         playwright.expect(page.locator("#recordDirectoryPath")).to_have_text(
