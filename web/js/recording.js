@@ -3,59 +3,99 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// startRecording / stopRecording
-(function(){
-  async function startRecording(){
-    try{
-      const dlg = await window.pywebview.api.open_save_file_dialog();
-      if (dlg?.error) throw Error(dlg.error);
-      if(!dlg || dlg.path === null || typeof dlg.path === 'undefined'){
-        window.showToast && window.showToast('保存がキャンセルされました。');
-        return;
+(() => {
+  const byId = id => document.getElementById(id);
+  const button = byId('recordButton');
+  const status = byId('recordStatus');
+  const elapsed = byId('recordElapsed');
+  const preferences = byId('recordSettings');
+  const format = byId('recordFormat');
+  const api = () => window.pywebview.api;
+  let state = null;
+  let pending = false;
+  let version = 0;
+
+  function render() {
+    if (!state) return;
+    const {recording, converting, record_elapsed_seconds} = state;
+    button.disabled = pending || converting;
+    const label = recording ? '録音停止' : '録音開始';
+    if (button.textContent !== label) button.textContent = label;
+    button.classList.toggle('recording', recording);
+    status.classList.toggle('recording', recording);
+    const message = recording
+      ? pending ? '録音を保存中' : '録音中'
+      : pending ? '録音を準備中' : converting ? 'MP3 変換中' : '録音停止中';
+    if (status.textContent !== message) status.textContent = message;
+    const seconds = Math.floor(record_elapsed_seconds || 0);
+    elapsed.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')).join(':');
+  }
+
+  button.addEventListener('click', async () => {
+    if (button.disabled || !state) return;
+    const stopping = state.recording;
+    pending = true;
+    version++;
+    render();
+    try {
+      let response;
+      if (stopping) {
+        response = await api().stop_record();
+      } else {
+        const dialog = await api().open_save_file_dialog();
+        if (dialog?.error) throw Error(dialog.error);
+        if (!dialog?.path) return;
+        response = await api().start_record(dialog.path);
       }
-      const path = dlg.path;
-      window.showToast && window.showToast('録音を開始します。');
-      const resp = await window.pywebview.api.start_record(path);
-      if(resp && resp.ok){
-        const recBtnEl = document.getElementById('recBtn');
-        const recStopBtnEl = document.getElementById('recStopBtn');
-        if(recBtnEl) recBtnEl.disabled = true;
-        if(recStopBtnEl) recStopBtnEl.disabled = false;
-        if(recBtnEl) recBtnEl.classList.add('recording');
-        const st = document.getElementById('recordStatus'); if(st) st.textContent = '録音: 録音中';
-        window.showToast && window.showToast('録音中...');
-      } else { window.showToast && window.showToast('録音開始に失敗しました: ' + (resp && resp.error ? resp.error : '不明なエラー'), 'error'); }
-    }catch(e){ window.showToast && window.showToast('録音開始に失敗しました: ' + e, 'error'); }
+      if (!response?.ok) throw Error(response?.error || '不明なエラー');
+      state = {
+        recording: !stopping,
+        converting: !!response.converting,
+        record_elapsed_seconds: response.record_elapsed_seconds ?? 0,
+      };
+      if (response.warning) window.showToast?.('録音に欠落があります: ' + response.warning, 'error');
+      if (stopping && !response.converting) window.showToast?.('録音を保存しました。', 'success');
+    } catch (error) {
+      const action = stopping ? '録音停止' : '録音開始';
+      window.showToast?.(action + 'に失敗しました: ' + error.message, 'error');
+    } finally {
+      pending = false;
+      version++;
+      render();
+    }
+  });
+
+  async function refreshPreferences(action, value) {
+    if (!api().recording_preferences) return;
+    preferences.disabled = true;
+    const resetDirectory = byId('recordDirectoryReset');
+    try {
+      const data = await api().recording_preferences(action, value);
+      if (data.error) throw Error(data.error);
+      format.value = data.format;
+      byId('recordDirectoryPath').textContent = data.directory || '既定のフォルダー';
+      resetDirectory.disabled = !data.directory;
+    } catch (error) {
+      window.showToast?.('録音設定を取得できませんでした: ' + error.message, 'error');
+    } finally {
+      preferences.disabled = false;
+    }
   }
 
-    async function stopRecording(){
-    try{
-      window.showToast && window.showToast('保存を開始します。');
-      const resp = await window.pywebview.api.stop_record();
-      if(resp && resp.ok){
-        const recBtnEl = document.getElementById('recBtn');
-        const recStopBtnEl = document.getElementById('recStopBtn');
-        if(recBtnEl) recBtnEl.disabled = false;
-        if(recStopBtnEl) recStopBtnEl.disabled = true;
-        if(recBtnEl) recBtnEl.classList.remove('recording');
-        const st = document.getElementById('recordStatus');
-        if(st){
-          if(resp.converting){
-            st.textContent = '録音: 変換中';
-          } else {
-            st.textContent = '録音: 停止中';
-          }
-        }
-        if(resp.warning){ window.showToast && window.showToast('録音に欠落があります: ' + resp.warning, 'error'); }
-        if(resp.converting){
-          window.showToast && window.showToast('録音ファイルを変換しています。処理が完了したら出力ファイルに保存されます。', 'info');
-        } else {
-          window.showToast && window.showToast('録音を保存しました。', 'success');
-        }
-      } else { window.showToast && window.showToast('録音停止に失敗しました: ' + (resp && resp.error ? resp.error : '不明なエラー'), 'error'); }
-    }catch(e){ window.showToast && window.showToast('録音停止に失敗しました: ' + e, 'error'); }
-  }
+  format.addEventListener('change', () => refreshPreferences('format', format.value));
+  byId('recordDirectory').addEventListener('click', () => refreshPreferences('choose_directory'));
+  byId('recordDirectoryReset').addEventListener('click', () => refreshPreferences('reset_directory'));
+  if (window.pywebview?.api) refreshPreferences();
+  else window.addEventListener('pywebviewready', () => refreshPreferences(), {once: true});
 
-  window.startRecording = startRecording;
-  window.stopRecording = stopRecording;
+  window.recording = {
+    version: () => version,
+    update(data, requestedVersion) {
+      if (pending || requestedVersion !== version) return;
+      state = data;
+      render();
+    },
+    refreshPreferences,
+  };
 })();

@@ -73,10 +73,112 @@ def test_desktop_settings_and_shared_activity():
             "document.documentElement.scrollWidth === document.documentElement.clientWidth"
         )
         page.locator("#audioViewButton").click()
-        playwright.expect(page.locator("#recordStatus")).to_have_text("録音中")
+        playwright.expect(page.get_by_role("button", name="録音停止")).to_have_count(0)
         page.evaluate("state.running = true")
         page.locator("#transcriptViewButton").click()
-        page.locator("#quickRecord").click()
+        playwright.expect(page.locator("#recordStatus")).to_have_text("録音中")
+        page.get_by_role("button", name="録音停止").click()
         page.locator("#quickBypass").click()
         playwright.expect(page.locator("#activityBar")).to_be_hidden()
+        browser.close()
+
+
+def test_recording_controls_on_main_screen():
+    executable = os.getenv("PYMIC_TEST_BROWSER")
+    if not executable:
+        pytest.skip("PYMIC_TEST_BROWSER is not set")
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as session:
+        browser = session.chromium.launch(executable_path=executable)
+        page = browser.new_page(viewport={"width": 416, "height": 350})
+        page.add_init_script("""
+          window.activity = {recording: false, converting: false};
+          window.starts = [];
+          window.asrCommands = [];
+          let preferences = {format: 'wav', directory: ''};
+          window.pywebview = {api: {
+            async desktop() { return {...activity}; },
+            async transcription(action) {
+              if (action !== 'status') asrCommands.push(action);
+              return {active: false, models: [], download: {}};
+            },
+            async open_save_file_dialog() {
+              return new Promise(resolve => { window.selectRecording = resolve; });
+            },
+            async start_record(path) {
+              starts.push(path);
+              if (starts.length === 1) return {error: '入力マイクを使用できません'};
+              Object.assign(activity, {recording: true, record_elapsed_seconds: 0});
+              return {ok: true};
+            },
+            async stop_record() {
+              return new Promise(resolve => {
+                window.finishRecording = () => {
+                  Object.assign(activity, {recording: false, converting: true});
+                  resolve({ok: true, converting: true, record_elapsed_seconds: 65});
+                };
+              });
+            },
+            async recording_preferences(action, value) {
+              if (action === 'format') preferences.format = value;
+              if (action === 'choose_directory') preferences.directory = 'C:/recordings';
+              if (action === 'reset_directory') preferences.directory = '';
+              return preferences;
+            },
+          }};
+        """)
+        page.goto((Path(__file__).resolve().parents[1] / "web/index.html").as_uri())
+        button = page.locator("#recordButton")
+        status = page.locator("#recordStatus")
+        elapsed = page.get_by_role("timer", name="録音経過時間")
+        playwright.expect(button).to_have_text("録音開始")
+        playwright.expect(button).to_be_enabled()
+        playwright.expect(elapsed).to_have_text("00:00:00")
+
+        button.click()
+        playwright.expect(button).to_be_disabled()
+        playwright.expect(status).to_have_text("録音を準備中")
+        page.evaluate("selectRecording({path: null})")
+        playwright.expect(button).to_be_enabled()
+        assert page.evaluate("starts.length") == 0
+        button.click()
+        page.evaluate("selectRecording({path: 'sample.mp3'})")
+        playwright.expect(
+            page.get_by_text("入力マイクを使用できません", exact=False)
+        ).to_be_visible()
+        playwright.expect(button).to_be_enabled()
+
+        button.click()
+        page.evaluate("selectRecording({path: 'sample.mp3'})")
+        playwright.expect(button).to_have_text("録音停止")
+        playwright.expect(status).to_have_text("録音中")
+        playwright.expect(status).to_have_class("recording")
+        page.evaluate("activity.record_elapsed_seconds = 65")
+        playwright.expect(elapsed).to_have_text("00:01:05")
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert page.evaluate("asrCommands") == []
+
+        button.click()
+        playwright.expect(button).to_be_disabled()
+        playwright.expect(status).to_have_text("録音を保存中")
+        page.evaluate("finishRecording()")
+        playwright.expect(status).to_have_text("MP3 変換中")
+        playwright.expect(button).to_be_disabled()
+        playwright.expect(elapsed).to_have_text("00:01:05")
+        page.evaluate("activity.converting = false")
+        playwright.expect(button).to_be_enabled()
+
+        page.locator("#settingsButton").click()
+        page.locator("#audioViewButton").click()
+        playwright.expect(button).to_be_hidden()
+        playwright.expect(page.get_by_label("入力マイク")).to_be_visible()
+        page.get_by_label("録音形式").select_option("mp3")
+        page.get_by_role("button", name="保存先を選択…").click()
+        playwright.expect(page.locator("#recordDirectoryPath")).to_have_text(
+            "C:/recordings"
+        )
+        page.get_by_role("button", name="既定に戻す", exact=True).click()
+        playwright.expect(page.locator("#recordDirectoryPath")).to_have_text(
+            "既定のフォルダー"
+        )
         browser.close()

@@ -37,6 +37,7 @@
   async function update() {
     if (polling) return;
     polling = true;
+    const recordingVersion = window.recording.version();
     try {
       const data = await call('status');
       if (data.error) throw Error(data.error);
@@ -56,23 +57,20 @@
         (!data.supported ? '通知領域とグローバルホットキーは Windows に対応しています。' : ''));
       const states = [
         data.running && 'バイパス中', data.muted && 'モニター消音',
-        data.recording && '録音中', data.converting && 'MP3 変換中',
+        !byId('settingsView').hidden && data.recording && '録音中',
+        !byId('settingsView').hidden && data.converting && 'MP3 変換中',
         data.transcribing && !byId('settingsView').hidden && '文字起こし中',
       ];
       display('activitySummary', states.filter(Boolean).join(' · '));
       byId('activityBar').hidden = !states.some(Boolean);
-      byId('quickRecord').hidden = !data.recording || !byId('audioView').hidden && !byId('settingsView').hidden;
       byId('quickBypass').hidden = !data.running || !byId('audioView').hidden && !byId('settingsView').hidden;
       if (data.voice) window.renderVoiceStatus(data.voice);
       display('audioRuntimeError', [data.stream_error, data.record_error, data.voice?.error].filter(Boolean).join(' / '));
       byId('monitorMute').setAttribute('aria-pressed', String(data.muted));
       byId('startBtn').disabled = data.running;
       byId('stopBtn').disabled = !data.running;
-      byId('recBtn').disabled = data.recording || data.converting;
-      byId('recBtn').classList.toggle('recording', data.recording);
-      byId('recStopBtn').disabled = !data.recording;
+      window.recording.update(data, recordingVersion);
       byId('bypassStatus').textContent = data.running ? 'バイパス中' : 'バイパス停止中';
-      byId('recordStatus').textContent = data.recording ? '録音中' : data.converting ? 'MP3 変換中' : '録音停止中';
       if (byId('audioDiagnostics').open) {
         const stats = await window.pywebview.api.get_audio_diagnostics();
         display('diagnosticTimes', `処理 ${stats.callbacks} 回 · 中央値 ${stats.median_ms.toFixed(2)} ms · 99%点 ${stats.p99_ms.toFixed(2)} ms · 最大 ${stats.max_ms.toFixed(2)} ms · 締切超過 ${stats.over_deadline} 回${stats.voice?.active ? ` · ${stats.voice.engine} ${stats.voice.latency_samples} サンプル遅延 · 直近 ${stats.voice.processing_ms.toFixed(2)} ms` : ''}`);

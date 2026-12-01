@@ -84,9 +84,16 @@ def test_recorder_end_to_end_uses_selected_device_and_drains(tmp_path, monkeypat
         return Stream()
 
     monkeypatch.setattr("pymic.recording.audio_device.create_input_stream", create)
+    clock = [12.0]
+    monkeypatch.setattr("pymic.recording.monotonic", lambda: clock[0])
     path = tmp_path / "test.wav"
     assert recorder.start(str(path), 48000, 1, device=3)["ok"]
+    assert recorder.elapsed_seconds() == 0
+    clock[0] += 5.5
+    assert recorder.elapsed_seconds() == 5.5
     result = recorder.stop()
+    clock[0] += 5
+    assert result["record_elapsed_seconds"] == recorder.elapsed_seconds() == 5.5
     assert seen["device"] == 3 and result["metrics"]["dropped"] == 0
     assert not recorder.is_recording()
     with wave.open(str(path), "rb") as wav:

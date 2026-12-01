@@ -42,7 +42,6 @@ document.addEventListener('keydown', event => {
 
 for (const [id, action] of Object.entries({
   startBtn: startBypass, stopBtn: stopBypass, quickBypass: stopBypass,
-  recBtn: startRecording, recStopBtn: stopRecording, quickRecord: stopRecording,
   saveBtn: saveSettings, loadBtn: loadSettings, resetBtn: resetSettings,
 })) element(id).addEventListener('click', action);
 

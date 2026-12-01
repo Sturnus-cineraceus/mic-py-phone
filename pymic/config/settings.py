@@ -31,6 +31,7 @@ SETTINGS_FILENAME = "settings.json"
 
 # Default values mirror the defaults in Api.__init__
 DEFAULT_SETTINGS: dict = {
+    "recording": {"format": "wav", "directory": ""},
     "voice": {"enabled": False, "pitch": 0.0, "formant": 0.0, "wet": 100.0},
     "gain_db": 0.0,
     "input_device": None,

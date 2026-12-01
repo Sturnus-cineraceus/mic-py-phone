@@ -7,6 +7,7 @@ import math
 import threading
 import traceback
 from contextlib import ExitStack
+from pathlib import Path
 
 from .audio import device as audio_device
 from .audio.bypass import BypassController
@@ -89,6 +90,7 @@ class Api:
         self._transcription.session.on_subtitle = self._subtitles.publish
         self._presets = PresetManager(self._settings_manager.settings_path)
         saved = self._settings_manager.load()
+        self._load_recording_preferences(saved)
 
         self._logger = logging.getLogger(__name__)
         # current stream samplerate (set when bypass starts)
@@ -121,6 +123,7 @@ class Api:
         """Save current settings to the user data directory."""
         try:
             settings = self._collect_settings()
+            settings["recording"] = self.recording_preferences()
             settings["bypass_enabled"] = self.is_running()["running"]
             self._settings_manager.save(settings)
             return {
@@ -135,6 +138,7 @@ class Api:
         try:
             settings = self._settings_manager.load()
             self._apply_settings(settings)
+            self._load_recording_preferences(settings)
             self._maybe_apply_pipeline_settings()
             return {"ok": True, "settings": settings}
         except Exception as e:
@@ -145,6 +149,7 @@ class Api:
         try:
             defaults = self._settings_manager.reset_defaults()
             self._apply_settings(defaults)
+            self._load_recording_preferences(defaults)
             self._maybe_apply_pipeline_settings()
             return {"ok": True, "settings": defaults}
         except Exception as e:
@@ -440,23 +445,70 @@ class Api:
         return {**self._bypass_controller.metrics.snapshot(), "voice": self.voice()}
 
     # --- Recording / Save dialog API ---
+    def _load_recording_preferences(self, settings):
+        saved = settings.get("recording")
+        saved = saved if isinstance(saved, dict) else {}
+        fmt, directory = saved.get("format"), saved.get("directory")
+        self._recording_preferences = {
+            "format": "mp3" if fmt == "mp3" else "wav",
+            "directory": directory if isinstance(directory, str) else "",
+        }
+
+    def recording_preferences(self, action="status", value=None):
+        try:
+            if action == "format":
+                if value not in ("wav", "mp3"):
+                    raise ValueError("録音形式を選択してください")
+                with self._record_lock:
+                    self._recording_preferences = {
+                        **self._recording_preferences,
+                        "format": value,
+                    }
+            elif action in ("choose_directory", "reset_directory"):
+                directory = ""
+                if action == "choose_directory":
+                    from webview import FileDialog
+
+                    if self._window is None:
+                        raise RuntimeError("保存先ダイアログを表示できません")
+                    files = self._window.create_file_dialog(
+                        FileDialog.FOLDER,
+                        directory=self._recording_preferences["directory"],
+                    )
+                    if not files:
+                        return dict(self._recording_preferences)
+                    directory = files[0] if isinstance(files, (tuple, list)) else files
+                with self._record_lock:
+                    self._recording_preferences = {
+                        **self._recording_preferences,
+                        "directory": directory,
+                    }
+            elif action != "status":
+                raise ValueError("未対応の操作です")
+            return dict(self._recording_preferences)
+        except Exception as exc:
+            return {"error": str(exc)}
+
     def open_save_file_dialog(self):
         try:
+            preferences = self.recording_preferences()
+            fmt = preferences["format"]
+            directory = preferences["directory"]
+            formats = (fmt, "mp3" if fmt == "wav" else "wav")
             if self._window is not None:
-                from pathlib import Path
-
                 from webview import FileDialog
 
                 files = self._window.create_file_dialog(
                     FileDialog.SAVE,
-                    save_filename="recording.wav",
-                    file_types=("WAV (*.wav)", "MP3 (*.mp3)"),
+                    directory=directory,
+                    save_filename=f"recording.{fmt}",
+                    file_types=tuple(f"{ext.upper()} (*.{ext})" for ext in formats),
                 )
                 if not files:
                     return {"path": None}
                 path = Path(files[0] if isinstance(files, (tuple, list)) else files)
                 if path.suffix.lower() not in (".wav", ".mp3"):
-                    path = path.with_name(path.name + ".wav")
+                    path = path.with_name(f"{path.name}.{fmt}")
                 return {"path": str(path)}
             # Use tkinter filedialog to show native save dialog
             import tkinter as tk
@@ -470,10 +522,11 @@ class Api:
             except Exception:
                 pass
             path = filedialog.asksaveasfilename(
-                defaultextension=".mp3",
+                initialdir=directory,
+                initialfile=f"recording.{fmt}",
+                defaultextension=f".{fmt}",
                 filetypes=[
-                    ("MP3 files", "*.mp3"),
-                    ("WAV files", "*.wav"),
+                    *((f"{ext.upper()} files", f"*.{ext}") for ext in formats),
                     ("All files", "*.*"),
                 ],
             )
@@ -504,18 +557,24 @@ class Api:
             return {"error": "already recording"}
         # Delegate recording to Recorder which manages stream and sinks
         try:
-            dev = audio_device.query_device(self.selected_input)
+            input_device = self.selected_input
+            if input_device is None:
+                defaults = audio_device.get_default_device()
+                input_device = defaults[0] if defaults else None
+            if input_device is None or input_device < 0:
+                return {"error": "入力マイクが見つかりません"}
+            dev = audio_device.query_device(input_device)
             samplerate = int(dev.get("default_samplerate") or 44100)
             channels = int(dev.get("max_input_channels") or 1)
             self._logger.info(
                 "API: start_record target=%s input=%s sr=%s ch=%s",
                 str(target_path),
-                str(self.selected_input),
+                str(input_device),
                 samplerate,
                 channels,
             )
             return self._recorder.start(
-                target_path, samplerate, channels, device=self.selected_input
+                target_path, samplerate, channels, device=input_device
             )
         except Exception as e:
             return {"error": str(e), "trace": traceback.format_exc()}
@@ -673,7 +732,11 @@ class Api:
     def desktop(self, action="status", data=None):
         try:
             if action == "status":
-                return self._desktop.status() if self._desktop else self._activity()
+                return (
+                    self._desktop.status()
+                    if self._desktop
+                    else self._activity(include_record_elapsed=True)
+                )
             if action == "mute":
                 return self._toggle_mute()
             if action == "configure" and self._desktop:
@@ -689,25 +752,30 @@ class Api:
             controller.muted = not controller.muted
             return {"muted": controller.muted}
 
-    def _activity(self):
+    def _activity(self, *, include_record_elapsed=False):
         controller = self._bypass_controller
         session = self._transcription.session
         if controller.is_running():
             with self._transcription.lock:
                 if not controller.check_stream():
                     self.stop_bypass()
-        if self._recorder.is_recording():
-            with self._record_lock:
+        with self._record_lock:
+            if self._recorder.is_recording():
                 self._recorder.check_stream()
+            record_state = self._recorder.status()
+            record_state["recording"] = self._recorder.is_recording()
+            if include_record_elapsed:
+                record_state["record_elapsed_seconds"] = (
+                    self._recorder.elapsed_seconds()
+                )
         return dict(
             running=self.is_running()["running"],
-            recording=self._recorder.is_recording(),
             transcribing=session.active,
             muted=controller.muted,
             asr_error=session.error,
             stream_error=controller.error,
             voice=controller.voice.status(),
-            **self._recorder.status(),
+            **record_state,
         )
 
     def obs(self, action, data=None):

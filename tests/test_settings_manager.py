@@ -5,9 +5,11 @@
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from pymic.api import Api
 from pymic.config.settings import DEFAULT_SETTINGS, SettingsManager
 
 
@@ -109,3 +111,31 @@ class TestSettingsPath:
         assert manager.settings_path.name == "settings.json"
         # The parent directory should contain 'pymic' as part of the path
         assert "pymic" in str(manager.settings_path).lower()
+
+
+def test_recording_preferences_restore_save_dialog_defaults(tmp_settings, monkeypatch):
+    tmp_settings.save({"gain_db": 2})
+    monkeypatch.setattr("pymic.api.SettingsManager", lambda: tmp_settings)
+    api = Api()
+    window = api._window = Mock()
+    try:
+        assert api.recording_preferences() == {"format": "wav", "directory": ""}
+        folder = tmp_settings.settings_path.parent
+        window.create_file_dialog.return_value = (str(folder),)
+        assert api.recording_preferences("choose_directory")["directory"] == str(folder)
+        assert api.recording_preferences("format", "mp3")["format"] == "mp3"
+        assert api.save_settings()["ok"]
+        assert api.reset_settings()["ok"]
+        assert api.recording_preferences() == {"format": "wav", "directory": ""}
+        assert api.load_settings()["ok"]
+
+        window.create_file_dialog.return_value = (str(folder / "sample"),)
+        assert api.open_save_file_dialog() == {"path": str(folder / "sample.mp3")}
+        args = window.create_file_dialog.call_args.kwargs
+        assert args["save_filename"] == "recording.mp3"
+        assert args["directory"] == str(folder)
+        assert args["file_types"] == ("MP3 (*.mp3)", "WAV (*.wav)")
+        window.create_file_dialog.return_value = (str(folder / "sample.wav"),)
+        assert api.open_save_file_dialog() == {"path": str(folder / "sample.wav")}
+    finally:
+        api._close()

@@ -104,7 +104,7 @@ class DesktopControls:
 
     def status(self):
         return dict(
-            **self.api._activity(),
+            **self.api._activity(include_record_elapsed=True),
             supported=sys.platform == "win32",
             tray=self.tray_ready,
             close_to_tray=self.close_to_tray,

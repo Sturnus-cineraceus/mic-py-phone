@@ -7,7 +7,7 @@
 [hidden] { display:none !important }
 :root { font:14px/1.5 "Segoe UI","Yu Gothic UI",Meiryo,sans-serif; color:#263739; background:#f6f8f7; accent-color:#17695e }
 body { height:100vh; margin:0; display:flex; flex-direction:column; overflow:hidden }
-header, footer, .transport, .export, .result-title, .file-row, .level, #activityBar, .asr-row { display:flex; align-items:center; gap:10px }
+header, footer, .transport, .recording-controls, .export, .result-title, .file-row, .level, #activityBar, .asr-row { display:flex; align-items:center; gap:10px }
 header { padding:9px 22px; background:#203837; color:white }
 .brand { display:flex; align-items:center; gap:8px; font:600 22px/1.2 "Segoe UI",sans-serif; letter-spacing:-1px }
 .brand i { color:#96d8bd; font-style:normal }
@@ -24,7 +24,7 @@ button.primary:hover:enabled { background:#125448; color:white }
 button.primary:disabled { background:#d4dfda; color:#53665d }
 main { flex:1; min-height:0; min-width:0 }
 #transcriptView { display:flex; flex-direction:column; padding:18px 22px 0 }
-.inputs { display:grid; grid-template-columns:minmax(90px,1fr) minmax(0,3fr) minmax(84px,1fr); gap:12px; border:0; padding:0; margin:0; min-width:0 }
+.inputs { display:grid; grid-template-columns:minmax(90px,1fr) minmax(84px,1fr) minmax(0,3fr); gap:12px; border:0; padding:0; margin:0; min-width:0 }
 .inputs label,.fields label { display:block; font-size:12px; color:#465d58; font-weight:600; min-width:0 }
 .inputs select,.fields select { display:block; width:100%; margin-top:3px; font-weight:400; font-size:14px }
 .file-row { margin-top:3px; min-width:0 }
@@ -36,6 +36,14 @@ main { flex:1; min-height:0; min-width:0 }
 .track { width:74px; height:6px; background:#dae3df; overflow:hidden }
 .track div { height:100%; width:0; background:#25876e }
 #asrStatus { font-size:12px }
+.recording-controls { padding:7px 0; border-bottom:1px solid #ccd7d2; flex-wrap:wrap }
+#recordButton.recording { background:#9b382f; border-color:#9b382f; color:white }
+#recordButton.recording:hover:enabled { background:#7e2d26 }
+#recordButton.recording:disabled { opacity:.75 }
+#recordStatus, #recordElapsed { color:#526760; font-size:12px }
+#recordStatus.recording { color:#9b382f; font-weight:600 }
+#recordStatus.recording::before { content:""; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background:currentColor }
+#recordElapsed { font-variant-numeric:tabular-nums }
 .result-title { justify-content:space-between; padding:12px 0 8px }
 h1,h2,h3,p { margin:0 }
 h1 { font-size:19px; font-weight:600 }
@@ -90,7 +98,7 @@ summary { font-weight:600; cursor:pointer }
 }
 @media (max-width:450px) {
   .transport .level { flex-direction:column; gap:1px }
-  .inputs { grid-template-columns:85px minmax(0,1fr) 78px }
+  .inputs { grid-template-columns:85px 78px minmax(0,1fr) }
   .brand { font-size:18px }
   button.primary { min-width:60px }
 }

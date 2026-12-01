@@ -160,6 +160,7 @@
       control('Language').value = data.language;
       control('Device').value = data.device;
       control('Configuration').disabled = data.active;
+      byId('micSettings').disabled = data.active;
       for (const id of ['RecordSession', 'Detailed', 'SessionRoot', 'OpenSession']) control(id).disabled = data.active;
       control('RecordingPath').textContent = data.recording_path || data.session_root || '';
       const modelReady = data.model === 'external' ? !!data.external : data.models.some(m => m.id === data.model && m.ready);
@@ -223,7 +224,6 @@
     record_session: control('RecordSession').checked, detailed: control('Detailed').checked,
   });
   function updateSourceFields() {
-    byId('micRow').hidden = control('Source').value === 'wav';
     control('WavRow').hidden = control('Source').value !== 'wav';
   }
   control('Source').addEventListener('change', updateSourceFields);

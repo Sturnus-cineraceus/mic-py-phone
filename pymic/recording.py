@@ -10,6 +10,7 @@ import threading
 import uuid
 import wave
 from pathlib import Path
+from time import monotonic
 
 import numpy as np
 
@@ -151,6 +152,8 @@ class Recorder:
     def __init__(self, sink_mgr):
         self.sink_mgr = sink_mgr
         self._sid = None
+        self._started_at = None
+        self._elapsed_seconds = 0.0
         self._sink_obj = None
         self._stream = None
         self.last_input_rms = 0.0
@@ -161,6 +164,11 @@ class Recorder:
 
     def is_recording(self):
         return self._sid is not None
+
+    def elapsed_seconds(self):
+        if self._started_at is not None:
+            return monotonic() - self._started_at
+        return self._elapsed_seconds
 
     def status(self):
         conversion = self._conversion
@@ -242,6 +250,8 @@ class Recorder:
                         callback=_callback,
                     )
                     self._stream.start()
+                    self._started_at = monotonic()
+                    self._elapsed_seconds = 0.0
             except Exception as exc:
                 if self._stream is not None:
                     try:
@@ -275,6 +285,8 @@ class Recorder:
             logging.getLogger(__name__).info("Recorder stopping")
             # stop dedicated input stream if present
             stream, self._stream = self._stream, None
+            self._elapsed_seconds = self.elapsed_seconds()
+            self._started_at = None
             stream_error = None
             if stream is not None:
                 for operation in (stream.stop, stream.close):
@@ -290,6 +302,7 @@ class Recorder:
                 return result
             self._sid = self._sink_obj = None
             result_stop = sink_obj.stop()
+            result_stop["record_elapsed_seconds"] = self._elapsed_seconds
             if result_stop.get("converting"):
                 self._conversion = sink_obj
             result_stop["metrics"] = result.get("metrics", {})

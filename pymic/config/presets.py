@@ -58,13 +58,12 @@ def voice_settings(value):
 def dsp_snapshot(data):
     if not isinstance(data, dict):
         raise ValueError("設定は JSON オブジェクトで指定してください")
-    if not (
-        data.keys() & (DEFAULT_SETTINGS.keys() - {"input_device", "output_device"})
-    ):
+    excluded = {"input_device", "output_device", "recording"}
+    if not (data.keys() & (DEFAULT_SETTINGS.keys() - excluded)):
         raise ValueError("音声処理の設定がありません")
     snapshot = {}
     for key, default in DEFAULT_SETTINGS.items():
-        if key in ("input_device", "output_device"):
+        if key in excluded:
             continue
         value = data.get(key, default)
         if key == "voice":

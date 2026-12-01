@@ -20,11 +20,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <main id="transcriptView">
     <fieldset id="asrConfiguration" class="inputs" disabled>
       <label>入力ソース<select id="asrSource"><option value="mic">マイク</option><option value="wav">WAV</option></select></label>
-      <label id="micRow">入力マイク<select id="inputSelect"></select></label>
-      <div id="asrWavRow" hidden><label for="asrChooseWav">入力ファイル</label><div class="file-row"><button id="asrChooseWav">選択…</button><span id="asrWavPath">未選択</span></div></div>
       <label>認識言語<select id="asrLanguage">
           <option value="ja">日本語</option><option value="en">英語</option><option value="auto">自動判定</option>
         </select></label>
+      <div id="asrWavRow" hidden><label for="asrChooseWav">入力ファイル</label><div class="file-row"><button id="asrChooseWav">選択…</button><span id="asrWavPath">未選択</span></div></div>
     </fieldset>
     <div class="transport">
       <button class="primary" id="asrEnabled" disabled>開始</button>
@@ -32,6 +31,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <button id="voiceQuick" aria-pressed="false" disabled>ボイスチェンジャー OFF</button>
       <span id="asrStatus" role="status">接続中</span>
       <div class="level">入力レベル<div class="track"><div id="inputLevelBar"></div></div></div>
+    </div>
+    <div class="recording-controls" role="group" aria-label="録音">
+      <button id="recordButton" type="button" disabled>録音開始</button>
+      <span id="recordStatus" role="status">接続中</span>
+      <span id="recordElapsed" role="timer" aria-label="録音経過時間">00:00:00</span>
     </div>
     <div id="modelGuide" hidden><span id="guideText"></span> <button id="manageModels">モデル管理</button></div>
     <div class="result-title"><h1>認識結果</h1><span id="asrNotice" role="status" hidden></span></div>
@@ -110,17 +114,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
           <button id="asrKeep" type="button">戻る</button>
         </div></section>
       <section id="audioView" hidden><h1>音声オプション</h1>
+        <fieldset id="micSettings"><label>入力マイク<select id="inputSelect"></select></label></fieldset>
         <label>出力デバイス<select id="outputSelect"></select></label><button id="refreshDevices">デバイスを再取得</button>
         <div class="asr-row"><button id="startBtn">バイパス開始</button><button id="stopBtn" disabled>バイパス停止</button>
         <button id="monitorMute" aria-pressed="false" hidden>モニター消音</button><span id="bypassStatus"></span></div>
-        <div class="asr-row"><button id="recBtn">録音開始</button><button id="recStopBtn" disabled>録音停止</button><span id="recordStatus"></span></div>
         <div class="level">出力レベル<div class="track"><div id="outputLevelBar"></div></div></div>
+        <fieldset id="recordSettings" disabled>
+          <legend>録音設定</legend>
+          <label>録音形式<select id="recordFormat"><option value="wav">WAV</option><option value="mp3">MP3</option></select></label>
+          <div class="asr-row">
+            <button id="recordDirectory" type="button">保存先を選択…</button>
+            <button id="recordDirectoryReset" type="button">既定に戻す</button>
+            <span id="recordDirectoryPath"></span>
+          </div>
+        </fieldset>
+        <div class="asr-row"><button id="saveBtn">音声設定を保存</button><button id="loadBtn">再読み込み</button><button id="resetBtn">初期値に戻す</button></div>
         <details><summary>音質補正</summary><div class="dsp-row"><label for="gainRange">ゲイン</label><input aria-label="ゲインの強さ" id="gainRange" type="range" min="-30" max="30" step="0.5" value="0"><output id="gainVal" for="gainRange"></output></div>
 <div class="dsp-row"><label><input type="checkbox" id="gateEnabled"> ノイズゲート</label><input aria-label="ノイズゲートの強さ" id="gateRange" type="range" min="0" max="100" step="1" value="50"><output id="gateVal" for="gateRange"></output></div>
 <div class="dsp-row"><label><input type="checkbox" id="hpfEnabled"> ハイパスフィルター</label><input aria-label="ハイパスフィルターの強さ" id="hpfCutoff" type="range" min="0" max="100" step="1" value="50"><output id="hpfVal" for="hpfCutoff"></output></div>
 <div class="dsp-row"><label><input type="checkbox" id="compEnabled"> コンプレッサー</label><input aria-label="コンプレッサーの強さ" id="compRatio" type="range" min="0" max="100" step="1" value="50"><output id="compRatioVal" for="compRatio"></output></div>
 <div class="dsp-row"><label><input type="checkbox" id="dehissEnabled"> 高域ノイズ抑制</label><input aria-label="高域ノイズ抑制の強さ" id="dehissStrength" type="range" min="0" max="100" step="1" value="50"><output id="dehissVal" for="dehissStrength"></output></div>
-        <div class="asr-row"><button id="saveBtn">音声設定を保存</button><button id="loadBtn">再読み込み</button><button id="resetBtn">初期値に戻す</button></div></details>
+        </details>
         <details><summary>ボイスチェンジャー</summary>
           <fieldset id="voiceFields" disabled>
             <label><input id="voiceEnabled" type="checkbox"> バイパス出力を変声</label>
@@ -181,7 +195,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   </main>
   <div id="asrError" class="error" role="alert" hidden></div>
   <div id="audioRuntimeError" class="error" role="alert" hidden></div>
-  <aside id="activityBar" hidden><span id="activitySummary" role="status"></span><button id="quickBypass" hidden>バイパス停止</button><button id="quickRecord" hidden>録音停止</button></aside>
+  <aside id="activityBar" hidden><span id="activitySummary" role="status"></span><button id="quickBypass" hidden>バイパス停止</button></aside>
   <div id="toastArea" aria-live="polite"></div>
   <script src="js/utils.js"></script>
   <script src="js/toast.js"></script>
