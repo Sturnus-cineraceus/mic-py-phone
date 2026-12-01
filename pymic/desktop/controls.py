@@ -12,8 +12,8 @@ import sys
 import threading
 
 from .hotkeys import ACTIONS, WindowsHotkeys, parse_shortcut
-from .model_manager import application_directory
-from .settings_manager import write_json_atomic
+from ..paths import application_directory
+from ..config.settings import write_json_atomic
 
 
 logger = logging.getLogger(__name__)

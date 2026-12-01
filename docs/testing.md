@@ -10,6 +10,11 @@ FFmpeg は Gyan の 9.1 Essentials を SHA-256 で固定した。
 この実行ファイルは録音変換用の子プロセスとして使い、同梱した GPLv3 のライセンス本文と、FFmpeg ソースのリビジョンを `licenses/` に収録した。 [配布元リリース](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) [FFmpeg の配布条件](https://ffmpeg.org/legal.html)
 
 PyInstaller はブートローダーと Python ランタイム、pywebview とその Windows バックエンド、音声および認識ライブラリを収録する。
+`main.py` からたどれる `pymic` のサブパッケージは静的 import で収集する。
+WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルドで使う Silero VAD のデータと CTranslate2 のバイナリはビルドオプションで収集する。
+配布検査では `web/` の画面と OBS 字幕資産、`VERSION`、`build-info.json`、FFmpeg を確認する。
+単一 EXE 版では、同梱リソースを起動時の展開先から参照する。
+
 同梱ライブラリの版とライセンスを `THIRD-PARTY.txt` に出力し、配布用 wheel にあるライセンス本文や NOTICE を集める。
 単一 EXE 版ではライセンス一式が内部アーカイブに入る。公開時は閲覧用のライセンス一式も配布する。
 一般公開前に、FFmpeg の対応ソースとそのビルド構成、PyAV の wheel に入る FFmpeg などのネイティブライブラリの出典とライセンス表記を、公開するバイナリに対して照合する。

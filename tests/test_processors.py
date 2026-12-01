@@ -3,13 +3,13 @@
 
 import numpy as np
 import pytest
-from pymic.processors import (
+from pymic.dsp.processors import (
     GateProcessor,
     HighpassProcessor,
     CompressorProcessor,
     DeHissProcessor,
 )
-from pymic.pipeline import BypassPipeline
+from pymic.audio.pipeline import BypassPipeline
 
 
 def signal():

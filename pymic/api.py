@@ -1,26 +1,24 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import math
 import importlib
-import traceback
 import logging
+import math
 import threading
+import traceback
 from contextlib import ExitStack
 
+from .audio import device as audio_device
+from .audio.bypass import BypassController
+from .audio.sinks import SinkManager
+from .audio.sources import MicrophoneSource
+from .config.presets import PresetManager
+
 # numpy usage moved to pipeline/recorder/bypass_controller; avoid importing here
-
-
-from .settings_manager import SettingsManager
-from .subtitles import Subtitles
-from .sink_manager import SinkManager
-from .recorder import Recorder
-from .bypass_controller import BypassController
-from .audio_sources import MicrophoneSource
-from .transcription_controls import TranscriptionControls
-from .presets import PresetManager
-
-from . import audio_device
+from .config.settings import SettingsManager
+from .obs import Subtitles
+from .recording import Recorder
+from .session.controls import TranscriptionControls
 
 _pedalboard_mod = importlib.import_module("pedalboard._pedalboard")
 Pedalboard = getattr(_pedalboard_mod, "Pedalboard", None)
@@ -420,6 +418,7 @@ class Api:
         try:
             if self._window is not None:
                 from pathlib import Path
+
                 from webview import FileDialog
 
                 files = self._window.create_file_dialog(
@@ -745,6 +744,7 @@ class Api:
 
     def _preset_dialog(self, action, selected):
         from pathlib import Path
+
         from webview import FileDialog
 
         if self._window is None:

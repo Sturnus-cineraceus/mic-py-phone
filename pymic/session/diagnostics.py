@@ -3,25 +3,27 @@
 
 """Local, bounded asynchronous session journal and lossless float32 audio."""
 
-from datetime import datetime
-from pathlib import Path
 import json
 import logging
-import platform
 import os
-from importlib import metadata as package_metadata
-import sys
+import platform
 import queue
 import struct
+import sys
 import threading
-from time import monotonic
 import uuid
+from datetime import datetime
+from importlib import metadata as package_metadata
+from pathlib import Path
+from time import monotonic
 
 import numpy as np
 from scipy.io import wavfile
 
-from .settings_manager import write_json_atomic
-from .version import get_build_info
+from ..audio.metrics import audio_stats
+from ..config.settings import write_json_atomic
+from ..subtitle import timestamp
+from ..version import get_build_info
 
 
 def now():
@@ -45,17 +47,6 @@ def package_version(name):
 
 def _engine_versions():
     return {name: package_version(name) for name in ("faster-whisper", "ctranslate2")}
-
-
-def audio_stats(samples):
-    data = np.asarray(samples, dtype=np.float64)
-    rms = float(np.sqrt(np.mean(data * data))) if data.size else 0.0
-    return dict(
-        rms=rms,
-        peak=float(np.max(np.abs(data))) if data.size else 0.0,
-        dbfs=20 * float(np.log10(rms)) if rms else None,
-        clipping=int(np.count_nonzero(np.abs(data) >= 1)),
-    )
 
 
 class FloatWave:
@@ -343,13 +334,6 @@ def events(path):
                 yield json.loads(line)
             except json.JSONDecodeError:
                 continue  # A crash may leave a partial last line; retain earlier records.
-
-
-def timestamp(seconds, separator="."):
-    seconds, ms = divmod(round(seconds * 1000), 1000)
-    minutes, seconds = divmod(seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours:02}:{minutes:02}:{seconds:02}{separator}{ms:03}"
 
 
 def export_transcripts(path):

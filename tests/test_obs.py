@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 import numpy as np
 import pytest
 
-from pymic.audio_sources import AudioFrame, MicrophoneSource
-from pymic.subtitles import Subtitles
+from pymic.audio.sources import AudioFrame, MicrophoneSource
+from pymic.obs import Subtitles
 
 
 @contextmanager
@@ -121,13 +121,13 @@ def test_stream_snapshots_and_lifecycle(tmp_path):
 
 def test_saved_audio_routing(monkeypatch, tmp_path):
     from pymic.api import Api
-    from pymic.settings_manager import SettingsManager
+    from pymic.config.settings import SettingsManager
 
     settings = SettingsManager()
     settings._settings_path = tmp_path / "settings.json"
     monkeypatch.setattr("pymic.api.SettingsManager", lambda: settings)
     start = Mock(return_value={"running": True})
-    monkeypatch.setattr("pymic.bypass_controller.BypassController.start", start)
+    monkeypatch.setattr("pymic.audio.bypass.BypassController.start", start)
     api = Api()
     try:
         start.assert_not_called()
@@ -146,7 +146,7 @@ def test_saved_audio_routing(monkeypatch, tmp_path):
 
 
 def test_stop_blocks_late_subtitles():
-    from pymic.transcription_session import TranscriptionSession
+    from pymic.session.transcription import TranscriptionSession
 
     session = TranscriptionSession()
     session.thread = Mock()

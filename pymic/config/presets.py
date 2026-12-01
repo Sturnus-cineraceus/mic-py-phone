@@ -8,7 +8,7 @@ import math
 import threading
 from pathlib import Path
 
-from .settings_manager import DEFAULT_SETTINGS, write_json_atomic
+from .settings import DEFAULT_SETTINGS, write_json_atomic
 
 
 SCHEMA_VERSION = 1

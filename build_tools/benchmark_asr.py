@@ -15,8 +15,9 @@ import unicodedata
 
 import numpy as np
 
-from pymic.audio_sources import AudioFileSource
-from pymic.transcription import FasterWhisperEngine, TranscriptionWorker
+from pymic.audio.sources import AudioFileSource
+from pymic.transcription.engine import FasterWhisperEngine
+from pymic.transcription.worker import TranscriptionWorker
 
 
 def normalize(text):

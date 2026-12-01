@@ -3,14 +3,17 @@
 処理経路はマイクと WAV で制御スレッドが異なる。
 音声コールバックで実行してよい処理と、別のワーカーに渡す処理を次の契約で分ける。
 
+新しい拡張コードは表に示す実装モジュールから import する。
+既存の拡張コード向けに `pymic.audio_sources`、`pymic.pipeline`、`pymic.processors`、`pymic.sink_manager`、`pymic.transcription`、`pymic.transcription_session`、`pymic.model_manager` からの拡張クラスの import も利用できる。
+
 | コンポーネント | 責務とライフサイクル | 所有権とエラー |
 | --- | --- | --- |
-| [AudioSource](../pymic/audio_sources.py) | `start(on_frame, on_finished, realtime=...)` で供給を開始する。`request_stop()` は停止を要求し、`stop()` はソースワーカーを待つ。 | `AudioFrame` はフレーム×チャネルの float32 とサンプルレート、ソース開始からのサンプル位置を持つ。専用マイクは PortAudio のバッファーをコピーする。停止、EOF、例外を `on_finished` で一度通知する。 |
-| [Processor](../pymic/processors.py) | コンストラクターはサンプルレート、チャネル数、処理固有の設定を受ける。`set_params` はブロック間で設定を更新する。`process` は配列の形状とサンプル数を保つ。 | Pipeline が一つの処理スレッドから呼び出す。入力を借用し、破壊的な変更を避ける。状態をブロック間で保持し、ファイル I/O や待機は処理スレッドの外で行う。 |
-| [Pipeline](../pymic/pipeline.py) | 1 ストリームにつき 1 インスタンスを制御側が作成し、`start` と `stop` を呼ぶ。DSP の順序は `stages` が決める。 | 制御側は `apply_settings` に完全な設定を渡す。Pipeline は設定をコピーし、処理側でブロック境界に更新する。例外は呼び出し元へ伝える。バイパスは該当ブロックの出力を消音し、ファイル文字起こしはセッションにエラーを返す。 |
-| [Sink](../pymic/sink_manager.py) | `consume(frames, meta)` を持つオブジェクト、またはフレームを受ける関数を `register` する。停止時は `unregister` で受け付け済みのフレームを処理する。 | Sink ごとに有界キューを持ち、ワーカーに独立したコピーを渡す。`consume` はその Sink の 1 スレッドで順次呼び出す。キュー超過と例外は集計する。Sink は有限時間で戻り、同じワーカーから自身を解除しない。 |
-| [TranscriptionEngine](../pymic/transcription.py) | 認識セッションのファクトリーが選択済みのローカルモデルとデバイスから生成する。ワーカーの `transcribe(samples, language)` は 16 kHz の float32 モノラルを受け、発話内の相対秒とテキストを返す。 | ワーカーが処理を直列化し、利用終了後に `close` を呼ぶ。エンジンは渡されたバッファーを変更しない。例外はセッションのエラーに反映する。 |
-| [ModelManager](../pymic/model_manager.py) | モデル一覧、ローカル検証、取得、キャンセル、削除を担当する。`close` は取得をキャンセルしてワーカーを待つ。 | 取得と進捗の更新をロックで保護する。検証済みファイルの一時配置から確定配置までは同じ保存先で行う。利用中モデルの削除や保存先の変更は TranscriptionControls が調停する。 |
+| [AudioSource](../pymic/audio/sources.py) | `start(on_frame, on_finished, realtime=...)` で供給を開始する。`request_stop()` は停止を要求し、`stop()` はソースワーカーを待つ。 | `AudioFrame` はフレーム×チャネルの float32 とサンプルレート、ソース開始からのサンプル位置を持つ。専用マイクは PortAudio のバッファーをコピーする。停止、EOF、例外を `on_finished` で一度通知する。 |
+| [Processor](../pymic/dsp/processors.py) | コンストラクターはサンプルレート、チャネル数、処理固有の設定を受ける。`set_params` はブロック間で設定を更新する。`process` は配列の形状とサンプル数を保つ。 | Pipeline が一つの処理スレッドから呼び出す。入力を借用し、破壊的な変更を避ける。状態をブロック間で保持し、ファイル I/O や待機は処理スレッドの外で行う。 |
+| [Pipeline](../pymic/audio/pipeline.py) | 1 ストリームにつき 1 インスタンスを制御側が作成し、`start` と `stop` を呼ぶ。DSP の順序は `stages` が決める。 | 制御側は `apply_settings` に完全な設定を渡す。Pipeline は設定をコピーし、処理側でブロック境界に更新する。例外は呼び出し元へ伝える。バイパスは該当ブロックの出力を消音し、ファイル文字起こしはセッションにエラーを返す。 |
+| [Sink](../pymic/audio/sinks.py) | `consume(frames, meta)` を持つオブジェクト、またはフレームを受ける関数を `register` する。停止時は `unregister` で受け付け済みのフレームを処理する。 | Sink ごとに有界キューを持ち、ワーカーに独立したコピーを渡す。`consume` はその Sink の 1 スレッドで順次呼び出す。キュー超過と例外は集計する。Sink は有限時間で戻り、同じワーカーから自身を解除しない。 |
+| [TranscriptionEngine](../pymic/transcription/engine.py) | 認識セッションのファクトリーが選択済みのローカルモデルとデバイスから生成する。ワーカーの `transcribe(samples, language)` は 16 kHz の float32 モノラルを受け、発話内の相対秒とテキストを返す。 | ワーカーが処理を直列化し、利用終了後に `close` を呼ぶ。エンジンは渡されたバッファーを変更しない。例外はセッションのエラーに反映する。 |
+| [ModelManager](../pymic/transcription/model_manager.py) | モデル一覧、ローカル検証、取得、キャンセル、削除を担当する。`close` は取得をキャンセルしてワーカーを待つ。 | 取得と進捗の更新をロックで保護する。検証済みファイルの一時配置から確定配置までは同じ保存先で行う。利用中モデルの削除や保存先の変更は TranscriptionControls が調停する。 |
 
 ## DSP 段の追加
 
@@ -18,8 +21,8 @@
 設定を変更した場合と異なる位置でブロックを分割した場合を、合成信号で検証できる。
 
 ```python
-from pymic.pipeline import BypassPipeline
-from pymic.processors import Processor
+from pymic.audio.pipeline import BypassPipeline
+from pymic.dsp.processors import Processor
 
 
 class Scale(Processor):

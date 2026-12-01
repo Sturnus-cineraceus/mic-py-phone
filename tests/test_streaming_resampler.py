@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy.signal import resample_poly
 
-from pymic.transcription import StreamingResampler
+from pymic.transcription.resampler import StreamingResampler
 
 
 @pytest.mark.parametrize("rate", [8000, 16000, 22050, 44100, 48000])

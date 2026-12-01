@@ -5,22 +5,20 @@
 
 import importlib.util
 import json
-from pathlib import Path
 import sys
 import threading
+from pathlib import Path
 
-from . import audio_device
-from .diagnostics import events, load_session, read_interval, package_version
-from .audio_sources import AudioFileSource, MicrophoneSource
-from .model_manager import (
+from ..audio import device as audio_device
+from ..audio.sources import AudioFileSource, MicrophoneSource
+from ..config.settings import write_json_atomic
+from ..paths import application_directory, portable_path, resolve_path
+from ..transcription.model_manager import (
     CATALOG,
     ModelManager,
-    application_directory,
-    portable_path,
-    resolve_path,
 )
-from .transcription_session import TranscriptionSession
-from .settings_manager import write_json_atomic
+from .diagnostics import events, load_session, package_version, read_interval
+from .transcription import TranscriptionSession
 
 
 class TranscriptionControls:
@@ -172,7 +170,7 @@ class TranscriptionControls:
                 source = MicrophoneSource(index)
         recording = None
         if self.record_session:
-            from .model_manager import CATALOG
+            from ..transcription.model_manager import CATALOG
 
             recording = dict(
                 root=self.session_root,

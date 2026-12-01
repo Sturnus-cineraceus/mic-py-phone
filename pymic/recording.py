@@ -1,22 +1,24 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import logging
 import os
+import shutil
+import subprocess
+import sys
+import threading
 import uuid
 import wave
-import subprocess
 from pathlib import Path
-import shutil
-import sys
+
 import numpy as np
-import threading
-from . import audio_device
-import logging
+
+from .audio import device as audio_device
+from .paths import application_directory
 
 
 def ffmpeg_executable():
     exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-    from .model_manager import application_directory
 
     bundled = getattr(sys, "_MEIPASS", None)
     directories = [application_directory()]

@@ -6,8 +6,8 @@ import json
 import pytest
 
 from pymic.api import Api
-from pymic.pipeline import BypassPipeline
-from pymic.presets import PresetManager
+from pymic.audio.pipeline import BypassPipeline
+from pymic.config.presets import PresetManager
 
 
 def test_legacy_settings_migrate_without_device_ids_and_apply_at_block_boundary(

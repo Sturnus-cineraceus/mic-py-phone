@@ -3,17 +3,17 @@
 
 """Loopback subtitle page and one-way stream of replaceable snapshots."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
-from pathlib import Path
 import re
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import monotonic
 
-from .settings_manager import write_json_atomic
+from .config.settings import write_json_atomic
+from .paths import RESOURCE_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent / "web" / "subtitle"
+ROOT = RESOURCE_ROOT.resolve() / "web" / "subtitle"
 DEFAULT_STYLE = dict(
     font="Meiryo",
     size=48,

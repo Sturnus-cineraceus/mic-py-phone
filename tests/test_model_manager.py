@@ -7,8 +7,9 @@ import threading
 
 import pytest
 
-from pymic.model_manager import ModelManager, portable_path, resolve_path
-from pymic import model_manager
+from pymic.transcription.model_manager import ModelManager
+from pymic.paths import portable_path, resolve_path
+from pymic.transcription import model_manager
 
 
 def test_portable_paths_follow_application_directory(tmp_path):

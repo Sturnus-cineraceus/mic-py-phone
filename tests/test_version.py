@@ -60,7 +60,7 @@ def test_distribution_and_resource():
 
 def test_api_and_session(tmp_path):
     from pymic.api import Api
-    from pymic.diagnostics import DiagnosticSession, load_session
+    from pymic.session.diagnostics import DiagnosticSession, load_session
 
     info = Api.get_build_info(None)
     session = DiagnosticSession(tmp_path, {})

@@ -9,14 +9,11 @@ import wave
 import numpy as np
 import pytest
 
-from pymic.audio_sources import AudioFileSource
-import pymic.transcription as transcription
-from pymic.transcription import (
-    FasterWhisperEngine,
-    MockTranscriptionEngine,
-    TranscriptionWorker,
-    UtteranceDetector,
-)
+from pymic.audio.sources import AudioFileSource
+import pymic.transcription.engine as engine_module
+from pymic.transcription.engine import FasterWhisperEngine, MockTranscriptionEngine
+from pymic.transcription.worker import TranscriptionWorker
+from pymic.transcription.vad import UtteranceDetector
 
 
 def _whisper_engine(*segments):
@@ -46,7 +43,7 @@ def test_silero_checks_only_conflicting_candidates_and_logs_rejected_text(monkey
         calls.append(audio)
         return np.array([0.1, 0.8, 0.1, 0.1])
 
-    monkeypatch.setattr(transcription, "_silero_probabilities", probabilities)
+    monkeypatch.setattr(engine_module, "_silero_probabilities", probabilities)
     engine = _whisper_engine(
         _whisper_candidate(0.0, 0.032, "打音の誤字幕", 0.8),
         _whisper_candidate(0.032, 0.064, "こんにちは", 0.8),
@@ -74,7 +71,7 @@ def test_silero_failure_preserves_subtitle_and_reports_reason(monkeypatch):
     def unavailable(_audio):
         raise OSError("model unavailable")
 
-    monkeypatch.setattr(transcription, "_silero_probabilities", unavailable)
+    monkeypatch.setattr(engine_module, "_silero_probabilities", unavailable)
     engine = _whisper_engine(_whisper_candidate(0.0, 0.032, "はい", 0.8))
     assert list(engine.transcribe(np.zeros(512, dtype=np.float32), "ja")) == [
         (0.0, 0.032, "はい", "ja")

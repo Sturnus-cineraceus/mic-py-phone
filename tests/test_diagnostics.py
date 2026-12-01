@@ -8,14 +8,17 @@ from functools import partial
 import numpy as np
 import pytest
 
-from pymic.audio_sources import TestSignalSource
-from pymic.diagnostics import DiagnosticSession, events, load_session, read_interval
-from pymic.transcription import (
-    MockTranscriptionEngine,
-    TranscriptionWorker,
-    UtteranceDetector,
+from pymic.audio.sources import TestSignalSource
+from pymic.session.diagnostics import (
+    DiagnosticSession,
+    events,
+    load_session,
+    read_interval,
 )
-from pymic.transcription_session import TranscriptionSession
+from pymic.transcription.engine import MockTranscriptionEngine
+from pymic.transcription.worker import TranscriptionWorker
+from pymic.transcription.vad import UtteranceDetector
+from pymic.session.transcription import TranscriptionSession
 from build_tools.session_tools import evaluate, replay
 
 
@@ -273,12 +276,14 @@ def test_recording_queue_saturation_never_waits_for_slow_disk(tmp_path, monkeypa
 def test_frozen_runtime_versions_use_build_manifest(tmp_path, monkeypatch):
     import sys
     from importlib.metadata import PackageNotFoundError
-    from pymic.diagnostics import package_version
+    from pymic.session.diagnostics import package_version
 
     def unavailable(name):
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr("pymic.diagnostics.package_metadata.version", unavailable)
+    monkeypatch.setattr(
+        "pymic.session.diagnostics.package_metadata.version", unavailable
+    )
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     (tmp_path / "build-info.json").write_text(
@@ -290,8 +295,8 @@ def test_frozen_runtime_versions_use_build_manifest(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("component", ["source", "pipeline", "worker"])
 def test_cleanup_failure_still_finalizes(tmp_path, monkeypatch, component, caplog):
-    from pymic.pipeline import BypassPipeline
-    from pymic.audio_sources import TestSignalSource
+    from pymic.audio.pipeline import BypassPipeline
+    from pymic.audio.sources import TestSignalSource
 
     target = {
         "source": TestSignalSource,
@@ -330,7 +335,7 @@ def test_diagnostic_close_is_idempotent_and_concurrent(tmp_path):
 
 
 def test_export_and_manifest_failures_are_independent(tmp_path, monkeypatch, caplog):
-    import pymic.diagnostics as module
+    import pymic.session.diagnostics as module
 
     diag = DiagnosticSession(tmp_path, {})
     diag.emit("result", segment=dict(start=0, end=1, text="hello"))

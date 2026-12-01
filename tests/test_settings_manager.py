@@ -1,14 +1,14 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Unit tests for pymic.settings_manager.SettingsManager."""
+"""Unit tests for pymic.config.settings.SettingsManager."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from pymic.settings_manager import DEFAULT_SETTINGS, SettingsManager
+from pymic.config.settings import DEFAULT_SETTINGS, SettingsManager
 
 
 @pytest.fixture()

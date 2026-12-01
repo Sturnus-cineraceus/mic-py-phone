@@ -1,34 +1,21 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Offline speech recognition primitives, independent of the audio callback."""
+"""Bounded audio submission and background speech recognition."""
 
-from abc import ABC, abstractmethod
+import inspect
+import queue
+import threading
 from collections import deque
 from dataclasses import dataclass
-from fractions import Fraction
-from math import ceil
-from pathlib import Path
-import queue
-import inspect
-import threading
+from datetime import datetime
 from time import perf_counter
 
-from .diagnostics import audio_stats, now
-
 import numpy as np
-from scipy.signal import resample_poly
 
-
-_SILERO_FRAME_SAMPLES = 512
-_SILERO_SPEECH_THRESHOLD = 0.5
-
-
-def _silero_probabilities(samples):
-    from faster_whisper.vad import get_vad_model
-
-    padding = (-len(samples)) % _SILERO_FRAME_SAMPLES
-    return get_vad_model()(np.pad(samples, (0, padding))).reshape(-1)
+from ..audio.metrics import audio_stats
+from .resampler import StreamingResampler
+from .vad import UtteranceDetector
 
 
 @dataclass(frozen=True)
@@ -40,296 +27,6 @@ class TranscriptSegment:
     final: bool = True
     utterance_id: str | None = None
     diagnostics: dict | None = None
-
-
-class TranscriptionEngine(ABC):
-    @abstractmethod
-    def transcribe(self, samples, language):
-        """Return iterable of (start, end, text) relative to the utterance."""
-
-    def close(self):
-        """Release engine resources."""
-
-
-class FasterWhisperEngine(TranscriptionEngine):
-    def __init__(self, model_path, device="cpu"):
-        # Import and model loading are deliberately delayed until explicitly enabled.
-        try:
-            from faster_whisper import WhisperModel
-        except ImportError as exc:
-            raise RuntimeError("faster-whisper をインストールしてください") from exc
-
-        model_path = Path(model_path).resolve()
-        if not (model_path / "tokenizer.json").is_file():
-            raise ValueError("tokenizer.json がありません")
-
-        self.device = device
-        self.last_info = None
-        self.last_segments = []
-        try:
-            self.model = WhisperModel(
-                str(model_path),
-                device=device,
-                compute_type="int8" if device == "cpu" else "float16",
-                cpu_threads=4,
-                local_files_only=True,
-            )
-        except RuntimeError as exc:
-            self._raise_device_error(exc)
-
-    def transcribe(self, samples, language):
-        try:
-            self.last_segments = []
-            segments, info = self.model.transcribe(
-                samples,
-                language=language,
-                beam_size=5,
-                condition_on_previous_text=False,
-            )
-            self.last_info = dict(
-                language=info.language,
-                language_probability=getattr(info, "language_probability", None),
-            )
-            options = info.transcription_options
-            speech_probs = None
-            verification_error = None
-            for segment in segments:
-                details = dict(
-                    start=segment.start,
-                    end=segment.end,
-                    text=segment.text,
-                    no_speech_prob=segment.no_speech_prob,
-                    avg_logprob=segment.avg_logprob,
-                    compression_ratio=segment.compression_ratio,
-                    temperature=segment.temperature,
-                )
-                self.last_segments.append(details)
-                text = segment.text.strip()
-                if not text:
-                    continue
-                if (
-                    options.no_speech_threshold is not None
-                    and options.log_prob_threshold is not None
-                    and segment.no_speech_prob > options.no_speech_threshold
-                    and segment.avg_logprob > options.log_prob_threshold
-                ):
-                    if speech_probs is None and verification_error is None:
-                        try:
-                            speech_probs = _silero_probabilities(samples)
-                        except Exception as exc:
-                            # Keep the decoder result if the optional verification fails.
-                            verification_error = str(exc) or type(exc).__name__
-                    check = self._verify_speech(
-                        segment, samples, speech_probs, verification_error
-                    )
-                    details["speech_verification"] = check
-                    if check["decision"] == "rejected":
-                        continue
-                yield segment.start, segment.end, text, info.language
-        except RuntimeError as exc:
-            self._raise_device_error(exc)
-
-    @staticmethod
-    def _verify_speech(segment, samples, probabilities, error):
-        if error is not None:
-            return {"decision": "kept", "reason": "silero_error", "error": error}
-
-        start = max(0, round(segment.start * 16000))
-        end = min(len(samples), round(segment.end * 16000))
-        centers = (
-            np.arange(len(probabilities)) * _SILERO_FRAME_SAMPLES
-            + _SILERO_FRAME_SAMPLES // 2
-        )
-        scoped = probabilities[(centers >= start) & (centers < end)]
-        if not scoped.size:
-            return {"decision": "kept", "reason": "no_scored_frames"}
-        peak = float(scoped.max())
-        speech = peak >= _SILERO_SPEECH_THRESHOLD
-        return {
-            "decision": "kept" if speech else "rejected",
-            "reason": "silero_detected_speech" if speech else "silero_no_speech",
-            "max_probability": peak,
-            "threshold": _SILERO_SPEECH_THRESHOLD,
-            "scored_frames": len(scoped),
-        }
-
-    def _raise_device_error(self, exc):
-        if self.device == "cuda":
-            message = str(exc).lower()
-            if any(
-                term in message
-                for term in (
-                    "out of memory",
-                    "cudaerrormemoryallocation",
-                    "failed to allocate",
-                )
-            ):
-                raise RuntimeError(
-                    "GPU メモリが不足しています。CPU または軽いモデルを選んでください"
-                ) from exc
-            if any(
-                term in message
-                for term in ("cublas", "cudnn", "cuda driver", "cuda failed")
-            ):
-                raise RuntimeError(
-                    f"CUDA の実行に失敗しました。CUDA・cuDNN を確認するか CPU を選んでください ({exc})"
-                ) from exc
-        raise exc
-
-    def close(self):
-        self.model = None
-
-
-class MockTranscriptionEngine(TranscriptionEngine):
-    def __init__(self, text="テスト"):
-        self.text = text
-        self.closed = False
-
-    def transcribe(self, samples, language):
-        return [(0.0, len(samples) / 16000, self.text)]
-
-    def close(self):
-        self.closed = True
-
-
-class UtteranceDetector:
-    """WebRTC VAD at 16 kHz with 300 ms pre-roll, 510 ms silence and 15 s limit."""
-
-    def __init__(self, is_speech=None):
-        if is_speech is None:
-            import webrtcvad
-
-            vad = webrtcvad.Vad(2)
-
-            def is_speech(frame):
-                return vad.is_speech(
-                    (np.clip(frame, -1, 1) * 32767).astype("<i2").tobytes(), 16000
-                )
-
-        self.is_speech = is_speech
-        self.pending = np.empty(0, dtype=np.float32)
-        self.pre = deque(maxlen=10)
-        self.active = []
-        self.silence = 0
-        self.position = 0
-        self.start = 0
-        self.on_frame = None
-        self.completed = deque()
-        self.speech_frames = self.nonspeech_frames = self.preroll = 0
-
-    def feed(self, samples):
-        self.pending = np.concatenate(
-            (self.pending, np.asarray(samples, dtype=np.float32))
-        )
-        output = []
-        while len(self.pending) >= 480:
-            frame, self.pending = self.pending[:480], self.pending[480:]
-            speech = self.is_speech(frame)
-            if self.on_frame:
-                self.on_frame(self.position, bool(speech))
-            if self.active:
-                self.speech_frames += int(speech)
-                self.nonspeech_frames += int(not speech)
-                self.active.append(frame)
-                self.silence = 0 if speech else self.silence + 1
-                if self.silence >= 17 or len(self.active) >= 500:
-                    output.append(
-                        self._finish("silence" if self.silence >= 17 else "max_length")
-                    )
-            elif speech:
-                self.start = self.position - len(self.pre) * 480
-                self.preroll = len(self.pre)
-                self.speech_frames, self.nonspeech_frames = 1, len(self.pre)
-                self.active = list(self.pre) + [frame]
-                self.pre.clear()
-                self.silence = 0
-            else:
-                self.pre.append(frame)
-            self.position += 480
-        return output
-
-    def _finish(self, reason="flush"):
-        data = np.concatenate(self.active)
-        result = (self.start / 16000, data)
-        self.completed.append(
-            dict(
-                start_sample=self.start,
-                end_sample=self.start + len(data),
-                samples=len(data),
-                duration=len(data) / 16000,
-                speech_frames=self.speech_frames,
-                nonspeech_frames=self.nonspeech_frames,
-                speech_seconds=self.speech_frames * 0.03,
-                preroll_samples=self.preroll * 480,
-                trailing_silence_samples=self.silence * 480,
-                end_reason=reason,
-                **audio_stats(data),
-            )
-        )
-        self.active = []
-        self.silence = 0
-        return result
-
-    def flush(self, reason="flush"):
-        if len(self.pending) and not self.active:
-            padded = np.pad(self.pending, (0, 480 - len(self.pending)))
-            if self.is_speech(padded):
-                self.start = self.position - len(self.pre) * 480
-                self.preroll = len(self.pre)
-                self.speech_frames, self.nonspeech_frames = 1, len(self.pre)
-                self.active = list(self.pre)
-                self.active.append(self.pending)
-                self.pending = np.empty(0, dtype=np.float32)
-        if not self.active:
-            return []
-        if len(self.pending):
-            self.active.append(self.pending)
-            self.pending = np.empty(0, dtype=np.float32)
-        return [self._finish(reason)]
-
-
-class StreamingResampler:
-    """Keep the polyphase filter's real context at internal boundaries."""
-
-    def __init__(self, samplerate):
-        ratio = Fraction(16000, samplerate)
-        self.up, self.down = ratio.numerator, ratio.denominator
-        self.step = samplerate
-        # upfirdn aligns output to multiples of down on the upsampled grid.
-        # Round source context to down so the same phase is used on each window.
-        half_width = 10 * max(self.up, self.down)
-        self.context = (
-            0
-            if self.up == self.down
-            else ceil(half_width / (self.up * self.down)) * self.down
-        )
-        self.left = np.empty(0, dtype=np.float32)
-        self.pending = np.empty(0, dtype=np.float32)
-
-    def _convert(self, length, right):
-        samples = np.concatenate((self.left, self.pending[: length + right]))
-        output = resample_poly(samples, self.up, self.down)
-        start = len(self.left) * self.up // self.down
-        count = (length * self.up + self.down - 1) // self.down
-        if self.context:
-            self.left = samples[
-                len(self.left) + length - self.context : len(self.left) + length
-            ].copy()
-        self.pending = self.pending[length:]
-        return output[start : start + count]
-
-    def feed(self, mono):
-        if not self.context:
-            yield mono
-            return
-        self.pending = np.concatenate((self.pending, mono))
-        while len(self.pending) >= self.step + self.context:
-            yield self._convert(self.step, self.context)
-
-    def flush(self):
-        return (
-            self._convert(len(self.pending), 0) if len(self.pending) else self.pending
-        )
 
 
 class TranscriptionWorker:
@@ -432,7 +129,7 @@ class TranscriptionWorker:
         if diag:
             diag.emit("recognition_started", utterance_id=uid, audio_samples=len(audio))
         inference_start = perf_counter()
-        inference_wall = now()
+        inference_wall = datetime.now().astimezone().isoformat()
         result_count = 0
         limit = len(audio) / 16000
         for begin, end, text, *language in engine.transcribe(audio, self.language):
@@ -458,7 +155,7 @@ class TranscriptionWorker:
                 "recognition",
                 utterance_id=uid,
                 inference_started=inference_wall,
-                inference_ended=now(),
+                inference_ended=datetime.now().astimezone().isoformat(),
                 inference_seconds=perf_counter() - inference_start,
                 returned_segments=len(segments)
                 if segments is not None
