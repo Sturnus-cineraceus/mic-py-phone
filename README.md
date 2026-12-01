@@ -31,6 +31,9 @@ python -m venv .venv
 pip install -r requirements.txt -r requirements-asr.txt
 ```
 
+ソース版で変声を使う場合は、Visual Studio 2022 Build Tools の「C++ によるデスクトップ開発」を導入し、リポジトリ直下で `.\build_tools\build_voice.cmd` を一度実行します。
+配布版にはビルド済みの DLL が含まれます。
+
 3. 起動
 
 ```powershell
@@ -59,6 +62,7 @@ Windows x64、Python 3.14、Git、Microsoft Edge WebView2 Runtime を使いま�
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-asr.txt
+.\build_tools\build_voice.cmd
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python build_dist.py --mode both
 ```
@@ -85,6 +89,14 @@ python -m venv .venv
 生成後に GUI 資産とランタイムを検査し、音声サンプル、モデル重み、ユーザー設定、開発用ファイルが混ざっていれば失敗します。
 ライセンス表記は onedir 版の `_internal/licenses/`、onefile 版の実行時展開先の `licenses/` に収録されます。onefile 版を配布するときは、受領者が実行せずに参照できるよう [LICENSE](LICENSE) と第三者のライセンス表記も EXE に添付してください。
 配布時に必要な FFmpeg の対応ソースと同梱ライブラリの出典は配布と検証を参照してください。 [配布と検証](docs/testing.md)
+
+## バイパス出力の声を変える
+
+「設定 → 音声オプション」で出力デバイスを選び、バイパスを開始します。
+同じ画面の「ボイスチェンジャー」で声質を選び、トップ画面のボタンで変声を切り替えられます。
+ピッチは ±12 半音、フォルマントは ±50%、Dry/Wet は変声音の割合（0〜100%）です。
+音声設定や音声プリセットに保存した値は再利用できます。起動時の変声は常に OFF です。
+録音と字幕認識には従来の音声が渡ります。
 
 ## 通知領域とグローバルホットキー
 

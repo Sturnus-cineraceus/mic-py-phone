@@ -26,3 +26,17 @@ WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルド
 - PyAV 本体のライセンスだけでは wheel に同梱される FFmpeg や外部ライブラリの条件を確定できない。wheel ごとに構成と対応ソースを確認する必要がある。GPL 構成の wheel に関する指摘もある。 [PyAV の報告](https://github.com/PyAV-Org/PyAV/issues/2270)
 - PyInstaller のブートローダーには例外があるが、同梱された他の依存物の条件は別途適用される。 [PyInstaller](https://pyinstaller.org/en/stable/license.html)
 - Python パッケージのメタデータから通知ファイルを収集しているが、全推移依存や wheel 内のネイティブライブラリの通知・対応ソースを網羅する保証はない。すべての依存関係の互換性と配布条件の確認は未完了であり、公開前に実際の成果物を照合する。
+
+## ボイスチェンジャーの検証と配布
+
+Windows x64 で `build_tools/build_voice.cmd` を実行してから `python -m pytest tests/test_voice.py` を実行する。
+合成音でピッチ、共鳴帯域、Dry/Wet の整合、ブロック分割、録音と文字起こしの入力を検証する。
+診断画面のストリーム統計は、変声中にエンジン名、アルゴリズム遅延（サンプル）、直近の変声処理時間を表示する。
+デバイスの往復遅延はループバックで別途測定する。
+
+ビルドは同梱ヘッダーから MSVC x64 で DLL を作成し、両配布形式の DLL とライセンス本文を検査する。
+Signalsmith Stretch と Signalsmith Linear は MIT（Expat）で、GPLv3 と組み合わせて配布できる。
+pymic の対応ソースに `native/` とビルドスクリプトを含め、著作権表示と許諾文を保持する。
+Python との接続は標準ライブラリの ctypes を使う。
+Windows DLL は MSVC の動的ランタイム（MSVCP140、VCRUNTIME140、VCRUNTIME140_1、Universal CRT）を利用する。
+Microsoft 製ランタイムを同梱して再配布する場合は、使用する Visual Studio のライセンスと再配布可能ファイルの一覧に従う。 [Microsoft の再配布条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [GNU のライセンス一覧](https://www.gnu.org/licenses/license-list.html#Expat)
