@@ -20,19 +20,11 @@ WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルド
 単一 EXE 版では、同梱リソースを起動時の展開先から参照する。
 
 PyInstaller が収集したファイルをインストール済みパッケージのファイル記録と照合し、該当パッケージの版とライセンスを `THIRD-PARTY.txt` に出力する。
-同じパッケージのライセンス本文や NOTICE と、Python ランタイム、PyInstaller ブートローダー、FFmpeg、Signalsmith のライセンスを収録する。
+同じパッケージの `.dist-info` に登録されたライセンス本文や NOTICE と、Python ランタイム、PyInstaller ブートローダー、録音用 FFmpeg、Signalsmith のライセンスを収録する。
 配布版では、設定の「アプリケーション情報」からアプリケーションのライセンス、変更履歴、サードパーティライセンス一覧と個別の通知を開き、内容とウィンドウタイトルの版を確認する。
 ソース実行時は、開発環境にインストールされた実行用パッケージと利用できるローカル資材のライセンスを表示する。
 単一 EXE 版ではライセンス一式が内部アーカイブに入る。公開時は閲覧用のライセンス一式も配布する。
-一般公開前に、FFmpeg の対応ソースとそのビルド構成、PyAV の wheel に入る FFmpeg などのネイティブライブラリの出典とライセンス表記を、公開するバイナリに対して照合する。
-
-### ライセンス変更時の確認と未解決事項
-
-- Pedalboard は GPLv3 で、JUCE、Rubber Band 等を静的に含む。Live Subtitle Generator を GPLv3 で配布する選択肢とは両立するが、実際の wheel に対応するソース、変更、ビルド方法と各ライブラリの通知の収集は未確認。 [Pedalboard](https://github.com/spotify/pedalboard#license)
-- FFmpeg の条件は構成に依存する。同梱の Gyan ビルドの GPL 本文は収集するが、固定アーカイブに対応するすべてのソース、外部ライブラリとビルド構成が提供可能かは未確認。 [FFmpeg](https://ffmpeg.org/legal.html)
-- PyAV 本体のライセンスだけでは wheel に同梱される FFmpeg や外部ライブラリの条件を確定できない。wheel ごとに構成と対応ソースを確認する必要がある。GPL 構成の wheel に関する指摘もある。 [PyAV の報告](https://github.com/PyAV-Org/PyAV/issues/2270)
-- PyInstaller のブートローダーには例外があるが、同梱された他の依存物の条件は別途適用される。 [PyInstaller](https://pyinstaller.org/en/stable/license.html)
-- Python パッケージの通知はパッケージのファイル記録に基づいて収集する。wheel 内に静的リンクされたライブラリの通知や対応ソースは、公開前に成果物と照合する。
+第三者通知の確認範囲、公開時の未解決事項、Python 未導入の環境での検証条件は [Windows バイナリの公開](windows-release.md) を参照する。
 
 ## ボイスチェンジャーの検証と配布
 
