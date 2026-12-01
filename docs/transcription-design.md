@@ -155,7 +155,7 @@ GUI は `pywebview.api.transcription(action, data)` で入力やモデルの選�
 
 ### 日本語認識の測定
 
-JSUT basic5000 の `BASIC5000_4501`〜`4503`（合計 21.18 秒）を Windows、Python 3.14、CTranslate2 4.9.1、NVIDIA GeForce GTX 1650 SUPER で測定した。
+JSUT basic5000 の `BASIC5000_4501`〜`4503`（合計 21.18 秒）を検証環境（Windows、Python 3.14、CTranslate2 4.9.1、NVIDIA GeForce GTX 1650 SUPER）で測定した。
 WAV ごとにアプリの Python API から開始し、モデル検証、初期化、DSP、推論、終了までの経過時間を合計した。
 ピークメモリは各条件における Python プロセスのワーキングセットで、GPU 専用メモリは含まない。
 文字誤り率は NFKC 正規化後に句読点と空白を除いた編集距離を正解文字数 121 で割った。 [JSUT コーパス](https://sites.google.com/site/shinnosuketakamichi/publication/jsut/)

@@ -9,6 +9,7 @@ logs/pymic.log
 # User-supplied speech models and interrupted downloads must not be committed.
 /models/
 model.bin
+/.pymic_data/settings.json
 /.pymic_data/transcription.json
 /.pymic_data/desktop.json
 /.pymic_data/presets.json
