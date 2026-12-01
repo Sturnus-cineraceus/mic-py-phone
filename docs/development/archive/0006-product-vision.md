@@ -1,7 +1,9 @@
+> 事後的に整理した過去の記録です。現行仕様や未完了作業の一覧ではありません。
+
 # pymic 製品展望・UI再設計方針
 
 策定日: 2026-11-30  
-関連: [既存開発ロードマップ](roadmap.md) / [文字起こし設計](transcription-design.md) / [診断と品質評価](transcription-diagnostics.md) / [HTMLモック](ui-mock.html)
+関連: [既存開発ロードマップ](0007-development-roadmap.md) / [文字起こし設計](0004-transcription-design.md) / [診断と品質評価](0005-transcription-diagnostics.md) / [HTMLモック](assets/ui-mock.html)
 
 ## 1. 製品の目的
 
@@ -83,4 +85,6 @@ OBSの具体的な接続方法・互換性は未検証。ライブ字幕のた�
 
 HTMLモックは情報設計を確認するための独立した試作品で、実際の音声処理・認識・OBS接続は行わない。
 
-実装した画面の配置、各操作のAPI、設定の保存先、実画面の画像は[文字起こし画面と設定の配置](ui/workspace.md)にまとめた。
+実装した画面の配置、各操作のAPIと設定の保存先は[文字起こし画面と設定の配置](../../ui/workspace.md)にまとめた。
+
+当時の画面記録: [900×700](assets/transcript-900.png) / [520×480](assets/transcript-520.png)。JSUT の音声を用いた認識結果を表示しており、現行画面の仕様を示すものではない。

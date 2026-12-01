@@ -1,7 +1,9 @@
+> 事後的に整理した過去の記録です。現行仕様や未完了作業の一覧ではありません。
+
 # 文字起こし機能 詳細設計
 
 策定日: 2026-11-29
-関連: [新規開発ロードマップ](roadmap.md) DEV-02 / DEV-03 / DEV-07
+関連: [新規開発ロードマップ](0007-development-roadmap.md) DEV-02 / DEV-03 / DEV-07
 
 ## 1. 確定要件
 
@@ -261,4 +263,4 @@ VADとWhisperの診断値、空の認識結果、保存と入力の欠落を記�
 
 保存済みセッションの閲覧と再生、3段階の再実行、独立した正解JSONによる品質評価を利用できる。
 実際のWebView2とPython API、Whisper small CPU、WASAPI入力で検証した。
-検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](transcription-diagnostics.md) を参照。
+検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](0005-transcription-diagnostics.md) を参照。

@@ -1,3 +1,5 @@
+> 事後的に整理した過去の記録です。現行仕様や未完了作業の一覧ではありません。
+
 # pymic 技術レビュー・改修方針
 
 調査日: 2026-11-29  
@@ -151,15 +153,15 @@ flowchart TD
 
 ## 9. 参照ファイル
 
-- [README](../README.md)
-- [既存リファクタリング計画](../REFACTOR_API_PLAN.md)
-- [processors.py](../pymic/processors.py)
-- [pipeline.py](../pymic/pipeline.py)
-- [bypass_controller.py](../pymic/bypass_controller.py)
-- [recorder.py](../pymic/recorder.py)
-- [sink_manager.py](../pymic/sink_manager.py)
-- [api.py](../pymic/api.py)
-- [保存設定](../.pymic_data/settings.json)
+- [README](../../../README.md)
+- [既存リファクタリング計画](0008-api-refactoring.md)
+- [processors.py](../../../pymic/processors.py)
+- [pipeline.py](../../../pymic/pipeline.py)
+- [bypass_controller.py](../../../pymic/bypass_controller.py)
+- [recorder.py](../../../pymic/recorder.py)
+- [sink_manager.py](../../../pymic/sink_manager.py)
+- [api.py](../../../pymic/api.py)
+- 保存設定（実行時に生成される `.pymic_data/settings.json`）
 
 本書は調査時点の静的レビューであり、既存計画を置き換えるものではない。改修着手時に最新コードとの差分を確認し、各仮説をテストで検証すること。
 
@@ -223,7 +225,7 @@ WAV 認識との同時動作では、CPU int8 の Whisper small の検証、ロ�
 アプリ終了時は認識とモデル取得に停止を要求し、マイクとバイパスのストリームを先に止める。
 その後で認識、モデル取得、録音変換、Sink のワーカーを待つ。
 
-波形、スペクトル、処理時間、メモリの測定条件と結果は [Windows での検証記録](local-validation.md) を参照。
+波形、スペクトル、処理時間、メモリの測定条件と結果は [Windows での検証記録](0002-windows-validation.md) を参照。
 実機での聴感、物理切断後の再接続、実際の長時間運転に関する残課題も同記録にまとめた。
 
 
@@ -235,4 +237,4 @@ VADとWhisperの診断値、空の認識結果、保存と入力の欠落を記�
 
 保存済みセッションの閲覧と再生、3段階の再実行、独立した正解JSONによる品質評価を利用できる。
 実際のWebView2とPython API、Whisper small CPU、WASAPI入力で検証した。
-検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](transcription-diagnostics.md) を参照。
+検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](0005-transcription-diagnostics.md) を参照。

@@ -1,12 +1,5 @@
-## Progress / TODO
+> 事後的に整理した過去の記録です。現行仕様や未完了作業の一覧ではありません。
 
-この文書は進捗追跡用の TODO リストとして使います。作業は小さなステップに分割し、完了したらここに反映します。現在の TODO はリポジトリの `manage_todo_list` と同期されています。
-1. Api をファサード化し Pipeline を注入する — in-progress
-2. `pymic/pipeline.py` に `BypassPipeline` 骨組みを実装 — not-started
-3. `pymic/processors.py` に各 Processor クラス（Gate/HPF/Compressor/DeHiss/NR）を実装 — not-started
-10. ドキュメント更新: `REFACTOR_API_PLAN.md` に進捗を記録 — not-started
-3) `Recorder` 非同期化（中優先）
-  - I/O / ffmpeg 呼び出しをワーカへ分離し、callback 側はキュー投入のみ。現状 `Recorder` は callable sink として動作します（互換性維持）。
 ## REFACTOR — API とパイプラインのオブジェクト指向再設計
 
 目的: `Api` を外部向けの薄いファサードにし、録音・バイパス（パイプライン）・トランスクリプション・デバイス・Sink を明確なインターフェースとして切り出す。中心は `Pipeline` で、エフェクトチェーンと出力（sinks）を管理する。
@@ -53,11 +46,10 @@
 作業候補（次のアクション、選択してください）
 
 
-ファイルを更新しました。次はどれを実装しますか？（A/B/C/D のいずれか、または優先順を指示してください。）
+
 
 ## Progress / TODO
 
-この文書は進捗追跡用の TODO リストとして使います。作業は小さなステップに分割し、完了したらここに反映します。現在の TODO は `manage_todo_list` と同期されています。
 
 - [x] Api をファサード化し Pipeline を注入する
 - [x] `pymic/pipeline.py` に `BypassPipeline` 骨組みを実装
@@ -79,7 +71,6 @@
 - `統合テスト` を作成して `Api`→`Pipeline`→`Sink` のエンドツーエンド動作を確認します。
 - 必要に応じてフロントエンドの最小調整を行います。
 
-（自動化: 進捗は `manage_todo_list` にも反映済みです）
 
 ## Recent automated changes
 

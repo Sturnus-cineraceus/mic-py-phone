@@ -2,12 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 開発ルールと設計書の管理方法を整備し、現行ドキュメントと過去の開発記録を分離。
+
 ## [0.3.1]
 
 ### Changed
 
 - Python 依存関係を 2026-12-01 時点の安定版へ更新。Windows x64 / Python 3.14 対応 wheel を確認。
-- 詳細な更新一覧、互換性、テスト結果は [依存関係更新記録](docs/dependency-update-0.3.1.md) を参照。
+- 詳細な更新一覧、互換性、テスト結果は [依存関係更新記録](docs/development/archive/0001-dependency-update.md) を参照。
 
 ## [0.3.0]
 

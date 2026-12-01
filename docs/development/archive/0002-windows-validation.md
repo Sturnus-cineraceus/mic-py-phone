@@ -1,8 +1,10 @@
+> 事後的に整理した過去の記録です。現行仕様や未完了作業の一覧ではありません。
+
 # Windows での検証記録
 
 ## 環境と再現手順
 
-検証環境は Windows x64、Python 3.14、8 コア CPU、メモリ約 32 GiB、VRAM 4 GiB の GPU である。
+検証環境は Windows x64、Python 3.14 である。
 自動テストは `build_tools/check.ps1 -Browser` で実行できる。
 この環境では Ruff の整形検査と静的検査、Playwright を含む pytest の 68 件が成功した。
 物理デバイス、外部モデル、ネイティブファイルダイアログを操作する検証は、次の手順で別に行う。
@@ -76,4 +78,4 @@ VADとWhisperの診断値、空の認識結果、保存と入力の欠落を記�
 
 保存済みセッションの閲覧と再生、3段階の再実行、独立した正解JSONによる品質評価を利用できる。
 実際のWebView2とPython API、Whisper small CPU、WASAPI入力で検証した。
-検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](transcription-diagnostics.md) を参照。
+検証手順、測定値、未確定の原因と残る実機条件は [文字起こし診断と品質評価](0005-transcription-diagnostics.md) を参照。
