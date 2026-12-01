@@ -5,8 +5,8 @@ import subprocess
 import time
 import wave
 import numpy as np
-from pymic.sink_manager import SinkManager
-from pymic.recorder import Recorder, RecorderSink
+from pymic.audio.sinks import SinkManager
+from pymic.recording import Recorder, RecorderSink
 
 
 def test_unregister_drains_and_broadcast_isolated():
@@ -33,7 +33,7 @@ def test_start_failure_is_reported_and_cleaned_up(tmp_path, monkeypatch):
     def fail(**kwargs):
         raise RuntimeError("device unavailable")
 
-    monkeypatch.setattr("pymic.recorder.audio_device.create_input_stream", fail)
+    monkeypatch.setattr("pymic.recording.audio_device.create_input_stream", fail)
     result = recorder.start(str(tmp_path / "x.mp3"), 44100, 1, device=7)
     assert "device unavailable" in result["error"]
     assert not recorder.is_recording() and not mgr.has_sinks()
@@ -41,7 +41,7 @@ def test_start_failure_is_reported_and_cleaned_up(tmp_path, monkeypatch):
 
 def test_failed_conversion_keeps_wav(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "pymic.recorder.subprocess.run",
+        "pymic.recording.subprocess.run",
         lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", b"failed"),
     )
     sink = RecorderSink(str(tmp_path / "x.mp3"))
@@ -83,7 +83,7 @@ def test_recorder_end_to_end_uses_selected_device_and_drains(tmp_path, monkeypat
         seen.update(kwargs)
         return Stream()
 
-    monkeypatch.setattr("pymic.recorder.audio_device.create_input_stream", create)
+    monkeypatch.setattr("pymic.recording.audio_device.create_input_stream", create)
     path = tmp_path / "test.wav"
     assert recorder.start(str(path), 48000, 1, device=3)["ok"]
     result = recorder.stop()

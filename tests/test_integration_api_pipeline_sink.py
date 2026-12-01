@@ -4,7 +4,7 @@
 import time
 import numpy as np
 
-from pymic.sink_manager import SinkManager
+from pymic.audio.sinks import SinkManager
 
 
 def test_sink_manager_dispatch():

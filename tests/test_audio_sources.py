@@ -7,9 +7,9 @@ import wave
 import numpy as np
 import pytest
 
-from pymic.audio_sources import AudioFileSource, MicrophoneSource, TestSignalSource
-from pymic.pipeline import BypassPipeline
-from pymic.sink_manager import SinkManager
+from pymic.audio.sources import AudioFileSource, MicrophoneSource, TestSignalSource
+from pymic.audio.pipeline import BypassPipeline
+from pymic.audio.sinks import SinkManager
 
 
 def test_wav_blocks_pipeline_sink_and_restart(tmp_path):
@@ -119,9 +119,9 @@ def test_microphone_callback_contract_and_cleanup(monkeypatch, fail):
         reasons.append((reason, error))
         finished.set()
 
-    monkeypatch.setattr("pymic.audio_device.create_input_stream", create_stream)
+    monkeypatch.setattr("pymic.audio.device.create_input_stream", create_stream)
     monkeypatch.setattr(
-        "pymic.audio_device.query_device",
+        "pymic.audio.device.query_device",
         lambda _: {"default_samplerate": 48000, "max_input_channels": 2},
     )
     source = MicrophoneSource(3)

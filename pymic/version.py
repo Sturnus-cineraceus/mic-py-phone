@@ -1,14 +1,16 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from pathlib import Path
 import json
 import re
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from .paths import RESOURCE_ROOT
+
+ROOT = RESOURCE_ROOT.resolve()
 SEMVER = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\Z"
 )

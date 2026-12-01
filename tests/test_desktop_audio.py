@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from pymic.api import Api
-from pymic.bypass_controller import BypassController, CallbackMetrics
-from pymic.desktop import DesktopControls
-from pymic.hotkeys import ACTIONS, WindowsHotkeys, parse_shortcut
-from pymic.sink_manager import SinkManager
+from pymic.audio.bypass import BypassController, CallbackMetrics
+from pymic.desktop.controls import DesktopControls
+from pymic.desktop.hotkeys import ACTIONS, WindowsHotkeys, parse_shortcut
+from pymic.audio.sinks import SinkManager
 
 
 def test_desktop_configuration_rejects_semantic_shortcut_duplicate(tmp_path):
@@ -31,7 +31,7 @@ def test_native_registration_retains_unchanged_bindings_and_releases_others(
     user32.PeekMessageW.return_value = 0
     user32.RegisterHotKey.return_value = True
     monkeypatch.setattr(
-        "pymic.hotkeys.ctypes.WinDLL", Mock(return_value=user32), raising=False
+        "pymic.desktop.hotkeys.ctypes.WinDLL", Mock(return_value=user32), raising=False
     )
     hotkeys = WindowsHotkeys()
     hotkeys.configure({"mute": "Ctrl+M", "record": "Ctrl+R"})
@@ -61,7 +61,7 @@ def test_duplex_mono_to_stereo_mute_and_status(monkeypatch):
     stream = Mock(active=True)
     stream.start.return_value = None
     monkeypatch.setattr(
-        "pymic.audio_device.query_device",
+        "pymic.audio.device.query_device",
         lambda index: dict(
             hostapi=1,
             default_samplerate=48000,
@@ -76,7 +76,7 @@ def test_duplex_mono_to_stereo_mute_and_status(monkeypatch):
         assert kwargs["channels"] == (1, 2)
         return stream
 
-    monkeypatch.setattr("pymic.audio_device.create_stream", create)
+    monkeypatch.setattr("pymic.audio.device.create_stream", create)
     assert controller.start(10, 11) == {"running": True}
     samples = np.full((480, 1), 0.4, dtype=np.float32)
     output = np.empty((480, 2), dtype=np.float32)

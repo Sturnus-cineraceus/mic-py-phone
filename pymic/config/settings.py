@@ -14,13 +14,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ..paths import RESOURCE_ROOT
+
 try:
     from appdirs import user_data_dir
 except ImportError:  # pragma: no cover – appdirs not installed
 
     def user_data_dir(appname: str, appauthor: str) -> str:  # type: ignore[misc]
-        """Minimal fallback: use a .pymic directory next to this file."""
-        return str(Path(__file__).parent.parent / ".pymic_data")
+        """Minimal fallback: use a .pymic_data directory beside the package."""
+        return str(RESOURCE_ROOT / ".pymic_data")
 
 
 APP_NAME = "pymic"

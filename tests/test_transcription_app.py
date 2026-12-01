@@ -8,14 +8,11 @@ import wave
 
 import numpy as np
 from pymic.api import Api
-from pymic.transcription import (
-    MockTranscriptionEngine,
-    TranscriptSegment,
-    TranscriptionWorker,
-    UtteranceDetector,
-)
-from pymic.transcription_controls import TranscriptionControls
-from pymic.transcription_session import TranscriptionSession
+from pymic.transcription.engine import MockTranscriptionEngine
+from pymic.transcription.worker import TranscriptSegment, TranscriptionWorker
+from pymic.transcription.vad import UtteranceDetector
+from pymic.session.controls import TranscriptionControls
+from pymic.session.transcription import TranscriptionSession
 
 
 CONFIG = dict(source="wav", model="external", language="ja", device="cpu")
@@ -89,9 +86,9 @@ def test_noise_gate_control_updates_settings(monkeypatch):
 def test_api_wav_eof_and_export_offline(tmp_path, monkeypatch):
     import webview
 
-    monkeypatch.setattr("pymic.audio_device.create_input_stream", no_io)
-    monkeypatch.setattr("pymic.audio_device.create_stream", no_io)
-    monkeypatch.setattr("pymic.model_manager.urlopen", no_io)
+    monkeypatch.setattr("pymic.audio.device.create_input_stream", no_io)
+    monkeypatch.setattr("pymic.audio.device.create_stream", no_io)
+    monkeypatch.setattr("pymic.transcription.model_manager.urlopen", no_io)
     engine = MockTranscriptionEngine()
     api = application(tmp_path, engine, monkeypatch)
     act = api.transcription
@@ -178,7 +175,7 @@ def test_long_sessions_bound_result_storage_and_polling():
 
 
 def test_recording_normal_start_and_disabled(tmp_path, monkeypatch):
-    from pymic.diagnostics import load_session
+    from pymic.session.diagnostics import load_session
 
     api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
     controls = api._transcription

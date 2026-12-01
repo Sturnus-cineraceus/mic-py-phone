@@ -1,14 +1,14 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-from pathlib import Path
 import logging
 from logging.handlers import RotatingFileHandler
+
 import webview
 
 from .api import Api
-from .desktop import DesktopControls
-from .model_manager import application_directory
+from .desktop.controls import DesktopControls
+from .paths import RESOURCE_ROOT, application_directory
 from .version import get_build_info
 
 
@@ -48,8 +48,7 @@ def main():
     _configure_logging()
     logging.getLogger(__name__).info("Application build: %s", get_build_info())
 
-    # web directory lives at repository root; go up one level from this package
-    html_path = Path(__file__).parent.parent / "web" / "index.html"
+    html_path = RESOURCE_ROOT / "web" / "index.html"
     url = html_path.resolve().as_uri()
     api = Api()
     api._window = webview.create_window(

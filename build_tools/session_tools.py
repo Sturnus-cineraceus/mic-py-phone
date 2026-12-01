@@ -16,15 +16,16 @@ from time import perf_counter
 from scipy.io import wavfile
 
 from build_tools.benchmark_asr import normalize, edits
-from pymic.diagnostics import (
+from pymic.session.diagnostics import (
     DiagnosticSession,
     audio_path,
     events,
     load_session,
     read_interval,
 )
-from pymic.pipeline import BypassPipeline
-from pymic.transcription import FasterWhisperEngine, TranscriptionWorker
+from pymic.audio.pipeline import BypassPipeline
+from pymic.transcription.engine import FasterWhisperEngine
+from pymic.transcription.worker import TranscriptionWorker
 
 
 def replay(

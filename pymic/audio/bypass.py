@@ -9,8 +9,8 @@ import logging
 
 import numpy as np
 
-from . import audio_device
-from .audio_sources import AudioFrame
+from . import device as audio_device
+from .sources import AudioFrame
 from .pipeline import BypassPipeline
 
 

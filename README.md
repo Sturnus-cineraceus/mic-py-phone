@@ -42,9 +42,9 @@ python -m pymic
 
 ## ファイル構成（主なもの）
 
-- [main.py](main.py) — 互換用の薄いラッパー
-- [pymic/](pymic) — アプリ本体（`app.py`, `api.py`, `__main__.py` など）
-- [web/index.html](web/index.html) — UI 資産
+- [main.py](main.py) はソースと配布版で使う起動入口です。
+- [pymic/](pymic) はアプリ本体です。`app.py` と `api.py` が GUI と各機能を接続します。音声入出力、DSP、認識、診断などの実装先は [アーキテクチャ](docs/architecture.md) を参照してください。
+- [web/index.html](web/index.html) はアプリの画面です。`web/subtitle/` には OBS ブラウザソース用の画面があります。
 
 必要に応じて `pywebview` の GUI バックエンド（例: `pywebview[qt]`）を指定してください。
 
