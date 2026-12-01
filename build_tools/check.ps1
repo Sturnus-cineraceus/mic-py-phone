@@ -10,6 +10,8 @@ $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $python = Join-Path (Get-Location).Path '.venv/Scripts/python.exe'
+    & .\build_tools\build_voice.cmd
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
     if ($Browser -and -not $env:PYMIC_TEST_BROWSER) {
         $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location).Path 'build/playwright'
         & $python -m playwright install chromium --only-shell

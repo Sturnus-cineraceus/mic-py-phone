@@ -12,7 +12,7 @@ from .audio import device as audio_device
 from .audio.bypass import BypassController
 from .audio.sinks import SinkManager
 from .audio.sources import MicrophoneSource
-from .config.presets import PresetManager
+from .config.presets import PresetManager, voice_settings
 
 # numpy usage moved to pipeline/recorder/bypass_controller; avoid importing here
 from .config.settings import SettingsManager
@@ -89,7 +89,7 @@ class Api:
         self._transcription.session.on_subtitle = self._subtitles.publish
         self._presets = PresetManager(self._settings_manager.settings_path)
         saved = self._settings_manager.load()
-        self._apply_settings(saved)
+
         self._logger = logging.getLogger(__name__)
         # current stream samplerate (set when bypass starts)
         self._current_samplerate = None
@@ -97,8 +97,15 @@ class Api:
         self._pipeline = None
         # bypass controller handles stream and pipeline lifecycle
         self._bypass_controller = BypassController(
-            self._sink_mgr, self._collect_settings
+            self._sink_mgr, self._collect_pipeline_settings
         )
+
+        try:
+            initial = voice_settings(saved.get("voice", {}))
+        except ValueError as exc:
+            self._logger.warning("Invalid saved voice settings: %s", exc)
+            initial = voice_settings({})
+        self._apply_settings({**saved, "voice": {**initial, "enabled": False}})
 
         if saved.get("bypass_enabled") is True:
             result = self.start_bypass()
@@ -210,6 +217,12 @@ class Api:
             return 0.0
 
     def _collect_settings(self):
+        return {
+            **self._collect_pipeline_settings(),
+            "voice": self._bypass_controller.voice.settings(),
+        }
+
+    def _collect_pipeline_settings(self):
         try:
             gain_db = 20.0 * math.log10(self.volume) if self.volume > 0 else 0.0
         except Exception:
@@ -248,7 +261,21 @@ class Api:
             },
         }
 
+    def voice(self, patch=None):
+        with self._transcription.lock:
+            route = self._bypass_controller.voice
+            if patch is not None:
+                try:
+                    route.configure(voice_settings({**route.settings(), **patch}))
+                except (TypeError, ValueError) as exc:
+                    return {**route.status(), "error": str(exc)}
+            return route.status()
+
     def _apply_settings(self, settings: dict):
+        with self._transcription.lock:
+            self._bypass_controller.voice.configure(
+                voice_settings(settings.get("voice", {}))
+            )
         try:
             try:
                 if getattr(self, "_logger", None) is not None:
@@ -333,8 +360,7 @@ class Api:
     def _maybe_apply_pipeline_settings(self):
         """If a pipeline exists, apply the current settings snapshot to it."""
         try:
-            # Collect snapshot once and log it for diagnostics
-            settings = self._collect_settings()
+            settings = self._collect_pipeline_settings()
             self._logger.info("Applying settings snapshot to pipeline")
 
             # First try Api-level pipeline (if present)
@@ -411,7 +437,7 @@ class Api:
             return response
 
     def get_audio_diagnostics(self):
-        return self._bypass_controller.metrics.snapshot()
+        return {**self._bypass_controller.metrics.snapshot(), "voice": self.voice()}
 
     # --- Recording / Save dialog API ---
     def open_save_file_dialog(self):
@@ -680,6 +706,7 @@ class Api:
             muted=controller.muted,
             asr_error=session.error,
             stream_error=controller.error,
+            voice=controller.voice.status(),
             **self._recorder.status(),
         )
 

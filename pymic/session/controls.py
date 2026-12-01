@@ -193,7 +193,7 @@ class TranscriptionControls:
                     input_device=api.selected_input,
                     output_device=api.selected_output,
                     source=self.source_kind,
-                    settings=api._collect_settings(),
+                    settings=api._collect_pipeline_settings(),
                     vad=dict(
                         engine="webrtcvad",
                         mode=2,
@@ -210,7 +210,7 @@ class TranscriptionControls:
             self._model_loader(),
             None if self.language == "auto" else self.language,
             self.device,
-            api._collect_settings(),
+            api._collect_pipeline_settings(),
             **({"recording": recording} if recording else {}),
         )
 

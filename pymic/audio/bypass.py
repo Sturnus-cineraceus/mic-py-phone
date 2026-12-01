@@ -12,6 +12,8 @@ import numpy as np
 from . import device as audio_device
 from .sources import AudioFrame
 from .pipeline import BypassPipeline
+from ..config.settings import DEFAULT_SETTINGS
+from ..dsp.voice import VoiceRoute
 
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ class BypassController:
     def __init__(self, sink_mgr, collect_settings):
         self.sink_mgr = sink_mgr
         self.collect_settings = collect_settings
+        self.voice = VoiceRoute(DEFAULT_SETTINGS["voice"])
         self.stream = None
         self._pipeline = None
         self._current_samplerate = None
@@ -104,6 +107,7 @@ class BypassController:
                 self._pipeline.stop()
                 self._pipeline = None
                 self._current_samplerate = None
+            self.voice.stop()
             self.error = str(exc)
             logger.exception("Could not start duplex stream")
             return {"error": self.error}
@@ -120,6 +124,7 @@ class BypassController:
             raise ValueError("入力または出力に対応していないデバイスです")
         pipeline = BypassPipeline(samplerate, input_channels, self.collect_settings())
         pipeline.start()
+        self.voice.start(samplerate, input_channels)
         self._pipeline = pipeline
         self._current_samplerate = samplerate
         metrics = self.metrics = CallbackMetrics()
@@ -132,6 +137,7 @@ class BypassController:
             try:
                 processed = pipeline.process_frame(indata)
                 output = processed if pipeline.adjustments_enabled else indata
+                output = self.voice.process(output)
                 if self.muted:
                     outdata.fill(0)
                 elif input_channels == 1:
@@ -197,6 +203,7 @@ class BypassController:
             except Exception:
                 logger.exception("Could not close duplex stream")
         finally:
+            self.voice.stop()
             self.detach_source()
             if self._pipeline is not None:
                 self._pipeline.stop()

@@ -13,6 +13,9 @@ from .settings import DEFAULT_SETTINGS, write_json_atomic
 
 SCHEMA_VERSION = 1
 _RANGES = {
+    "pitch": (-12, 12),
+    "formant": (-50, 50),
+    "wet": (0, 100),
     "gain_db": (-120, 60),
     "threshold_db": (-120, 0),
     "attack_ms": (0.01, 10000),
@@ -45,6 +48,13 @@ def _value(key, value, label):
     raise ValueError(f"設定値が範囲外または形式不正です ({label})")
 
 
+def voice_settings(value):
+    default = DEFAULT_SETTINGS["voice"]
+    if not isinstance(value, dict) or value.keys() - default.keys():
+        raise ValueError("ボイスチェンジャーの設定が不正です")
+    return {k: _value(k, value.get(k, v), f"voice.{k}") for k, v in default.items()}
+
+
 def dsp_snapshot(data):
     if not isinstance(data, dict):
         raise ValueError("設定は JSON オブジェクトで指定してください")
@@ -57,6 +67,9 @@ def dsp_snapshot(data):
         if key in ("input_device", "output_device"):
             continue
         value = data.get(key, default)
+        if key == "voice":
+            snapshot[key] = voice_settings(value)
+            continue
         if not isinstance(default, dict):
             snapshot[key] = _value(key, value, key)
             continue

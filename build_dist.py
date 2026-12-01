@@ -65,7 +65,14 @@ def collect_notices(destination, ffmpeg, release, asr):
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", destination / "pymic-LICENSE.txt")
     shutil.copy2(ffmpeg, destination / ffmpeg.name)
+    vendor = ROOT / "native" / "vendor"
+    shutil.copy2(vendor / "Stretch-LICENSE.txt", destination)
+    shutil.copy2(
+        vendor / "signalsmith-linear" / "LICENSE.txt",
+        destination / "Linear-LICENSE.txt",
+    )
     rows = [
+        "Signalsmith Stretch 1.3.2 and Signalsmith Linear 0.6.6: MIT; see accompanying licenses.",
         f"FFmpeg: {release}",
         f"Archive: {URL}",
         f"Archive SHA-256: {SHA256}",
@@ -140,6 +147,10 @@ def audit_names(names, asr):
         }
     ]
     required = {
+        "pymic_voice.dll",
+        "stretch-license.txt",
+        "linear-license.txt",
+        "voice.js",
         "ffmpeg.exe",
         "index.html",
         "ffmpeg-license.txt",
@@ -256,6 +267,8 @@ def build(mode, binary, notices, asr):
         f"{ROOT / 'VERSION'}:.",
         "--add-binary",
         f"{binary}:.",
+        "--add-binary",
+        f"{ROOT / 'build/voice/pymic_voice.dll'}:.",
         "--additional-hooks-dir",
         str(ROOT / "build_tools" / "pyinstaller_hooks"),
         "--exclude-module",
@@ -317,6 +330,7 @@ def main():
             metadata.version("faster-whisper")
         except metadata.PackageNotFoundError:
             parser.error("Install requirements-asr.txt or use --without-asr")
+    subprocess.run([str(ROOT / "build_tools/build_voice.cmd")], check=True)
     binary, ffmpeg, release = prepare_ffmpeg(
         ROOT / "build" / "ffmpeg", args.ffmpeg_archive
     )

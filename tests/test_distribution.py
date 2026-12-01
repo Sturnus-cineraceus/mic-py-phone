@@ -8,6 +8,10 @@ from build_dist import audit_names
 
 def test_packaging_audits_both_model_types_and_required_runtime():
     files = [
+        "_internal/pymic_voice.dll",
+        "licenses/Stretch-LICENSE.txt",
+        "licenses/Linear-LICENSE.txt",
+        "web/js/voice.js",
         "_internal/ffmpeg.exe",
         "web/index.html",
         "web/subtitle/subtitle.html",
