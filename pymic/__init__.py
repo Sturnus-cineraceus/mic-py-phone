@@ -1,7 +1,7 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""PyMic application entry points."""
+"""Live Subtitle Generator application entry points."""
 
 __all__ = ["main", "Api"]
 

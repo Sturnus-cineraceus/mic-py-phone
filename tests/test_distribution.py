@@ -18,12 +18,14 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "web/subtitle/subtitle.css",
         "web/subtitle/subtitle.js",
         "licenses/FFmpeg-LICENSE.txt",
-        "licenses/pymic-LICENSE.txt",
+        "licenses/live-subtitle-generator-LICENSE.txt",
         "licenses/THIRD-PARTY.txt",
     ]
     audit_names(files, asr=False)
-    with pytest.raises(RuntimeError, match="pymic-license.txt"):
-        audit_names([f for f in files if "pymic-LICENSE" not in f], asr=False)
+    with pytest.raises(RuntimeError, match="live-subtitle-generator-license.txt"):
+        audit_names(
+            [f for f in files if "live-subtitle-generator-LICENSE" not in f], asr=False
+        )
     with pytest.raises(RuntimeError, match="CTranslate2"):
         audit_names(files, asr=True)
     asr_files = [*files, "ctranslate2/_ext.pyd"]

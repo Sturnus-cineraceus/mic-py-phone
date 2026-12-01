@@ -779,7 +779,7 @@ class Api:
         exporting = action == "export"
         paths = self._window.create_file_dialog(
             FileDialog.SAVE if exporting else FileDialog.OPEN,
-            save_filename="pymic-preset.json",
+            save_filename="live-subtitle-generator-preset.json",
             file_types=("JSON (*.json)",),
         )
         if not paths:

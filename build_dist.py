@@ -63,7 +63,7 @@ APP_PACKAGES = (
 
 def collect_notices(destination, ffmpeg, release, asr):
     destination.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "LICENSE", destination / "pymic-LICENSE.txt")
+    shutil.copy2(ROOT / "LICENSE", destination / "live-subtitle-generator-LICENSE.txt")
     shutil.copy2(ffmpeg, destination / ffmpeg.name)
     vendor = ROOT / "native" / "vendor"
     shutil.copy2(vendor / "Stretch-LICENSE.txt", destination)
@@ -154,7 +154,7 @@ def audit_names(names, asr):
         "ffmpeg.exe",
         "index.html",
         "ffmpeg-license.txt",
-        "pymic-license.txt",
+        "live-subtitle-generator-license.txt",
         "third-party.txt",
     }
     missing = required - {path.name for path in paths}
@@ -187,9 +187,9 @@ def distribution_name(version, mode):
     if not SEMVER.fullmatch(version):
         raise ValueError("Invalid SemVer")
     return (
-        f"pymic-{version}-windows-x64.zip"
+        f"live-subtitle-generator-{version}-windows-x64.zip"
         if mode == "onedir"
-        else f"pymic-{version}-portable.exe"
+        else f"live-subtitle-generator-{version}-portable.exe"
     )
 
 
@@ -202,8 +202,8 @@ def windows_version_resource(version, filename):
         raise ValueError("Windows version components must not exceed 65535")
     numeric = ".".join(map(str, numbers))
     strings = {
-        "ProductName": "PyMic",
-        "FileDescription": "PyMic",
+        "ProductName": "Live Subtitle Generator",
+        "FileDescription": "Live Subtitle Generator",
         "FileVersion": numeric,
         "ProductVersion": version,
         "OriginalFilename": filename,
@@ -217,7 +217,7 @@ def windows_version_resource(version, filename):
 def build(mode, binary, notices, asr):
     from PyInstaller.archive.readers import CArchiveReader
 
-    name = "pymic" if mode == "onedir" else "pymic-portable"
+    name = "LiveSubtitleGenerator"
     work = ROOT / "build" / "packaging"
     dist = ROOT / "dist"
     work.mkdir(parents=True, exist_ok=True)

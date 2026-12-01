@@ -3,8 +3,7 @@ build/*
 venv/*
 __pycache__
 
-logs/pymic.log
-logs/pymic.log
+/logs/
 
 # User-supplied speech models and interrupted downloads must not be committed.
 /models/

@@ -21,7 +21,7 @@ WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルド
 
 ### ライセンス変更時の確認と未解決事項
 
-- Pedalboard は GPLv3 で、JUCE、Rubber Band 等を静的に含む。pymic を GPLv3 で配布する選択肢とは両立するが、実際の wheel に対応するソース、変更、ビルド方法と各ライブラリの通知の収集は未確認。 [Pedalboard](https://github.com/spotify/pedalboard#license)
+- Pedalboard は GPLv3 で、JUCE、Rubber Band 等を静的に含む。Live Subtitle Generator を GPLv3 で配布する選択肢とは両立するが、実際の wheel に対応するソース、変更、ビルド方法と各ライブラリの通知の収集は未確認。 [Pedalboard](https://github.com/spotify/pedalboard#license)
 - FFmpeg の条件は構成に依存する。同梱の Gyan ビルドの GPL 本文は収集するが、固定アーカイブに対応するすべてのソース、外部ライブラリとビルド構成が提供可能かは未確認。 [FFmpeg](https://ffmpeg.org/legal.html)
 - PyAV 本体のライセンスだけでは wheel に同梱される FFmpeg や外部ライブラリの条件を確定できない。wheel ごとに構成と対応ソースを確認する必要がある。GPL 構成の wheel に関する指摘もある。 [PyAV の報告](https://github.com/PyAV-Org/PyAV/issues/2270)
 - PyInstaller のブートローダーには例外があるが、同梱された他の依存物の条件は別途適用される。 [PyInstaller](https://pyinstaller.org/en/stable/license.html)
@@ -36,7 +36,7 @@ Windows x64 で `build_tools/build_voice.cmd` を実行してから `python -m p
 
 ビルドは同梱ヘッダーから MSVC x64 で DLL を作成し、両配布形式の DLL とライセンス本文を検査する。
 Signalsmith Stretch と Signalsmith Linear は MIT（Expat）で、GPLv3 と組み合わせて配布できる。
-pymic の対応ソースに `native/` とビルドスクリプトを含め、著作権表示と許諾文を保持する。
+Live Subtitle Generator の対応ソースに `native/` とビルドスクリプトを含め、著作権表示と許諾文を保持する。
 Python との接続は標準ライブラリの ctypes を使う。
 Windows DLL は MSVC の動的ランタイム（MSVCP140、VCRUNTIME140、VCRUNTIME140_1、Universal CRT）を利用する。
 Microsoft 製ランタイムを同梱して再配布する場合は、使用する Visual Studio のライセンスと再配布可能ファイルの一覧に従う。 [Microsoft の再配布条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [GNU のライセンス一覧](https://www.gnu.org/licenses/license-list.html#Expat)

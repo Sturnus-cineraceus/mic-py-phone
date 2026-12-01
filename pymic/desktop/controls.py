@@ -69,7 +69,7 @@ class DesktopControls:
                 and self.thread is None
                 and not self.stopping.is_set()
             ):
-                self.thread = threading.Thread(target=self._run, name="pymic-desktop")
+                self.thread = threading.Thread(target=self._run, name="lsg-desktop")
                 self.thread.start()
 
     def close(self):
@@ -146,9 +146,9 @@ class DesktopControls:
             )
 
         self.icon = pystray.Icon(
-            "pymic",
+            "Live Subtitle Generator",
             self.images["idle"],
-            "pymic",
+            "Live Subtitle Generator",
             menu=pystray.Menu(
                 item("window", "ウィンドウを表示／非表示", True),
                 pystray.Menu.SEPARATOR,
@@ -157,7 +157,7 @@ class DesktopControls:
                 item("record", "録音を開始／停止"),
                 item("transcription", "文字起こしを ON／OFF"),
                 pystray.Menu.SEPARATOR,
-                item("quit", "pymic を終了"),
+                item("quit", "Live Subtitle Generator を終了"),
             ),
         )
 
@@ -175,7 +175,7 @@ class DesktopControls:
         self.tray_thread = threading.Thread(
             target=self.icon.run,
             args=(setup,),
-            name="pymic-tray",
+            name="lsg-tray",
             daemon=True,
         )
         self.tray_thread.start()
@@ -239,14 +239,14 @@ class DesktopControls:
             "converting": "MP3 変換中",
         }
         active = [label for key, label in labels.items() if activity[key]]
-        title = "pymic • " + " / ".join(active or ["停止中"])
+        title = "Live Subtitle Generator • " + " / ".join(active or ["停止中"])
         color = "record" if activity["recording"] else "active" if active else "idle"
         self.icon.title = title
         self.icon.icon = self.images[color]
         if self.hidden and previous is not None:
             for key in ("record_error", "asr_error", "stream_error"):
                 if activity[key] and activity[key] != previous[key]:
-                    self.icon.notify(activity[key][:240], "pymic")
+                    self.icon.notify(activity[key][:240], "Live Subtitle Generator")
 
     def _perform(self, action):
         try:
@@ -258,7 +258,7 @@ class DesktopControls:
             self.error = str(exc)
             logger.warning("Desktop action %s failed: %s", action, exc)
             if self.tray_ready:
-                self.icon.notify(str(exc)[:240], "pymic")
+                self.icon.notify(str(exc)[:240], "Live Subtitle Generator")
 
     def _action(self, action):
         if action == "quit":
@@ -275,7 +275,8 @@ class DesktopControls:
                     or self.api._activity()["transcribing"]
                 ):
                     self.icon.notify(
-                        self.icon.title, "pymic はバックグラウンドで動作中"
+                        self.icon.title,
+                        "Live Subtitle Generator はバックグラウンドで動作中",
                     )
         elif action == "window":
             self.window.show()

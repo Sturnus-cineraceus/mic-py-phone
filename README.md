@@ -1,18 +1,20 @@
-# pymic
+# Live Subtitle Generator
 
 ## ライセンス
 
 Copyright (c) 2026 frontier lord
 
-pymic は GNU General Public License version 3 またはそれ以降（SPDX: `GPL-3.0-or-later`）で提供します。本文は [LICENSE](LICENSE) を参照してください。過去に MIT License で公開された版について、既に付与された許諾は取り消されません。
+Live Subtitle Generator は GNU General Public License version 3 またはそれ以降（SPDX: `GPL-3.0-or-later`）で提供します。本文は [LICENSE](LICENSE) を参照してください。過去に MIT License で公開された版について、既に付与された許諾は取り消されません。
 
-バイナリを配布する場合は、配布するバイナリに正確に対応する pymic のソース、変更、ビルド・インストールを制御するスクリプトと、必要な同梱依存物の対応ソースを、GPL 第6条と各依存物の条件に従って提供してください。例えば、バイナリと同じダウンロード場所に対応ソースのアーカイブを置き、ダウンロード先を配布物に明記します。リポジトリの最新ブランチへのリンクだけでは、特定のバイナリに対応するソースの提供を保証できません。
+バイナリを配布する場合は、配布するバイナリに正確に対応する Live Subtitle Generator のソース、変更、ビルド・インストールを制御するスクリプトと、必要な同梱依存物の対応ソースを、GPL 第6条と各依存物の条件に従って提供してください。例えば、バイナリと同じダウンロード場所に対応ソースのアーカイブを置き、ダウンロード先を配布物に明記します。リポジトリの最新ブランチへのリンクだけでは、特定のバイナリに対応するソースの提供を保証できません。
 
 配布前に、同梱された FFmpeg、Pedalboard、PyAV とネイティブライブラリの正確なソース、変更、ビルド設定、ライセンスと通知を確認し、必要なものを併せて提供してください。現在の収集処理は配布条件の完全な充足を保証しません。未確認事項は [配布と検証](docs/testing.md) を参照してください。
 
-pymic はマイクや WAV からローカルで文字起こしと字幕生成ができるデスクトップアプリです。
+Live Subtitle Generator はマイクや WAV からローカルで文字起こしと字幕生成ができるデスクトップアプリです。
 UI は `pywebview` で表示します。
-`python -m pymic` または `python main.py` で起動できます。
+`python -m pymic` または `python main.py` で起動できます。既存の拡張との互換性のため、Python パッケージ名は `pymic` のままです。
+
+既存の設定、プリセット、文字起こし設定とデスクトップ設定の保存先は変更していません。録音、字幕、セッションの形式と保存先も従来どおりです。配布版を別の場所に展開する場合は、実行ファイルに隣接する `.pymic_data`、モデル、録音、セッションなど必要なデータを新しい実行ファイルと同じ相対位置にコピーしてください。元のデータは確認が済むまで保管してください。
 
 ---
 
@@ -77,7 +79,7 @@ python -m venv .venv
 `-Build` を追加すると検査の後にビルドします。
 通常の pytest は物理デバイスや認識モデルを使いません。
 
-配布形式は `dist/pymic/pymic.exe` と `dist/pymic-portable.exe` です。
+配布形式は `dist/LiveSubtitleGenerator/LiveSubtitleGenerator.exe` と `dist/LiveSubtitleGenerator.exe` です。
 ビルド時に既存の同名配布物が置き換えられるため、その中に残したい設定やデータがある場合は先に別の場所へ移してください。
 `--mode onedir` と `--mode onefile` で片方を選べます。
 文字起こし機能を省いたビルドには `--without-asr` を付けます。
@@ -100,7 +102,7 @@ python -m venv .venv
 
 ## 通知領域とグローバルホットキー
 
-Windows の通知領域にある pymic メニューから、ウィンドウの表示、バイパス、モニターのミュート、録音、文字起こし、アプリ終了を操作できます。
+Windows の通知領域にある Live Subtitle Generator メニューから、ウィンドウの表示、バイパス、モニターのミュート、録音、文字起こし、アプリ終了を操作できます。
 録音中はトレイアイコンが赤くなり、ツールチップに実行状態が表示されます。
 
 「設定 → 一般」で、ウィンドウを閉じたときに通知領域へ格納するよう設定できます。
@@ -212,7 +214,7 @@ Git タグは `v0.2.0`、`v0.2.1`、`v0.3.0` のように VERSION の先頭に `
 .\.venv\Scripts\python build_dist.py --mode both --distribution
 ```
 
-`dist/pymic-<VERSION>-windows-x64.zip` と `dist/pymic-<VERSION>-portable.exe` が生成されます。既存の同名ファイルは置き換えられます。配布物のファイル名はリリース判定を意味しません。正式版を作るには、VERSION と CHANGELOG の変更をコミットし、対応するタグを作成してからクリーンな状態でビルドしてください。
+`dist/live-subtitle-generator-<VERSION>-windows-x64.zip` と `dist/live-subtitle-generator-<VERSION>-portable.exe` が生成されます。既存の同名ファイルは置き換えられます。配布物のファイル名はリリース判定を意味しません。正式版を作るには、VERSION と CHANGELOG の変更をコミットし、対応するタグを作成してからクリーンな状態でビルドしてください。
 
 ## 開発とドキュメント
 

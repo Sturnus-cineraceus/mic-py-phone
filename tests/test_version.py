@@ -49,13 +49,19 @@ def test_git_build_info(tmp_path):
 
 
 def test_distribution_and_resource():
-    assert distribution_name("1.2.3", "onedir") == "pymic-1.2.3-windows-x64.zip"
-    assert distribution_name("1.2.3", "onefile") == "pymic-1.2.3-portable.exe"
-    resource = windows_version_resource("1.2.3", "pymic.exe")
+    assert (
+        distribution_name("1.2.3", "onedir")
+        == "live-subtitle-generator-1.2.3-windows-x64.zip"
+    )
+    assert (
+        distribution_name("1.2.3", "onefile")
+        == "live-subtitle-generator-1.2.3-portable.exe"
+    )
+    resource = windows_version_resource("1.2.3", "LiveSubtitleGenerator.exe")
     assert "(1, 2, 3, 0)" in resource and "1.2.3.0" in resource
-    assert "ProductVersion" in resource and "pymic.exe" in resource
+    assert "ProductVersion" in resource and "LiveSubtitleGenerator.exe" in resource
     with pytest.raises(ValueError):
-        windows_version_resource("65536.0.0", "pymic.exe")
+        windows_version_resource("65536.0.0", "LiveSubtitleGenerator.exe")
 
 
 def test_api_and_session(tmp_path):
