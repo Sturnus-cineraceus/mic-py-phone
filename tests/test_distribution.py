@@ -3,7 +3,9 @@
 
 import pytest
 
-from build_dist import audit_names
+from importlib import metadata
+
+from build_dist import audit_names, bundled_distributions, collect_notices
 
 
 def test_packaging_audits_both_model_types_and_required_runtime():
@@ -20,12 +22,19 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "licenses/FFmpeg-LICENSE.txt",
         "licenses/live-subtitle-generator-LICENSE.txt",
         "licenses/THIRD-PARTY.txt",
+        "licenses/Python-LICENSE.txt",
+        "_internal/VERSION",
+        "_internal/CHANGELOG.md",
+        "_internal/build-info.json",
+        "_internal/web/js/about.js",
     ]
     audit_names(files, asr=False)
     with pytest.raises(RuntimeError, match="live-subtitle-generator-license.txt"):
         audit_names(
             [f for f in files if "live-subtitle-generator-LICENSE" not in f], asr=False
         )
+    with pytest.raises(RuntimeError, match="changelog.md"):
+        audit_names([f for f in files if not f.endswith("CHANGELOG.md")], asr=False)
     with pytest.raises(RuntimeError, match="CTranslate2"):
         audit_names(files, asr=True)
     asr_files = [*files, "ctranslate2/_ext.pyd"]
@@ -45,17 +54,46 @@ def test_packaging_audits_both_model_types_and_required_runtime():
             audit_names([*files, forbidden], asr=False)
 
 
-def test_build_versions_allow_optional_packages_without_metadata(monkeypatch):
-    from build_dist import installed_versions
-    from importlib.metadata import PackageNotFoundError
+def test_notices_use_analyzed_files_and_skip_metadata_only_packages(
+    tmp_path, monkeypatch
+):
+    for name in ("selected", "metadata_only", "unused"):
+        (tmp_path / f"{name}.py").touch()
+        info = tmp_path / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(
+            f"Name: {name}\nVersion: 1.0\nLicense-Expression: MIT\n", encoding="utf-8"
+        )
+        (info / "RECORD").write_text(
+            f"{name}.py,,\n{info.name}/METADATA,,\n{info.name}/LICENSE,,\n",
+            encoding="utf-8",
+        )
+        (info / "LICENSE").write_text(f"{name} MIT notice", encoding="utf-8")
 
-    def missing(name):
-        if name == "optional":
-            raise PackageNotFoundError(name)
-        return "1.0"
+    packages = list(metadata.distributions(path=[str(tmp_path)]))
+    monkeypatch.setattr("build_dist.metadata.distributions", lambda: packages)
+    selected = bundled_distributions(
+        [
+            ("selected", str(tmp_path / "selected.py"), "PYMODULE"),
+            (
+                "metadata_only-1.0.dist-info/METADATA",
+                str(tmp_path / "metadata_only-1.0.dist-info/METADATA"),
+                "DATA",
+            ),
+        ]
+    )
+    assert [package.metadata["Name"] for package in selected] == ["selected"]
 
-    monkeypatch.setattr("build_dist.metadata.version", missing)
-    assert installed_versions(["present", "optional"]) == {
-        "present": "1.0",
-        "optional": None,
-    }
+    ffmpeg = tmp_path / "FFmpeg-LICENSE.txt"
+    ffmpeg.write_text("FFmpeg notice", encoding="utf-8")
+    python = tmp_path / "Python-LICENSE.txt"
+    python.write_text("Python notice", encoding="utf-8")
+    monkeypatch.setattr("build_dist.python_notice", lambda: python)
+    output = tmp_path / "licenses"
+    collect_notices(output, ffmpeg, "Test release", selected)
+    index = (output / "THIRD-PARTY.txt").read_text(encoding="utf-8")
+    assert "selected 1.0 — MIT" in index
+    assert "metadata_only" not in index and "unused" not in index
+    assert (output / "selected/LICENSE").read_text(
+        encoding="utf-8"
+    ) == "selected MIT notice"

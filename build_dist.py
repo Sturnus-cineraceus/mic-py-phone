@@ -6,72 +6,53 @@
 import argparse
 from importlib import metadata
 import os
-import json
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 import shutil
 import subprocess
 import sys
 
-from pymic.version import read_version, make_build_info, SEMVER
+from pymic.about import (
+    APP_LICENSE_FILE,
+    APP_NAME,
+    THIRD_PARTY_INDEX,
+    native_notices,
+    package_license,
+    package_notice_files,
+    python_notice,
+)
+from pymic.version import read_version, SEMVER
 
 from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
 
 
 ROOT = Path(__file__).resolve().parent
-ASR_PACKAGES = (
-    "faster-whisper",
-    "ctranslate2",
-    "av",
-    "onnxruntime",
-    "tokenizers",
-    "huggingface-hub",
-    "filelock",
-    "fsspec",
-    "httpx",
-    "httpcore",
-    "anyio",
-    "certifi",
-    "h11",
-    "idna",
-    "tqdm",
-    "PyYAML",
-    "protobuf",
-    "flatbuffers",
-    "packaging",
-    "typing-extensions",
-)
-APP_PACKAGES = (
-    "pywebview",
-    "pystray",
-    "Pillow",
-    "six",
-    "pythonnet",
-    "clr-loader",
-    "bottle",
-    "proxy_tools",
-    "sounddevice",
-    "cffi",
-    "pycparser",
-    "numpy",
-    "scipy",
-    "pedalboard",
-    "webrtcvad-wheels",
-    "appdirs",
-    "pyinstaller",
-)
 
 
-def collect_notices(destination, ffmpeg, release, asr):
+def bundled_distributions(entries):
+    """Match analyzed sources against distribution file records."""
+    sources = {Path(source).resolve() for _, source, _ in entries if source}
+    packages = []
+    for package in metadata.distributions():
+        is_bootloader = package.metadata["Name"].lower() == "pyinstaller"
+        if is_bootloader or any(
+            not file.parts[0].endswith(".dist-info")
+            and package.locate_file(file).resolve() in sources
+            for file in package.files or ()
+        ):
+            packages.append(package)
+    return sorted(packages, key=lambda package: package.metadata["Name"].lower())
+
+
+def collect_notices(destination, ffmpeg, release, packages):
     destination.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "LICENSE", destination / "live-subtitle-generator-LICENSE.txt")
+    shutil.copy2(ROOT / "LICENSE", destination / APP_LICENSE_FILE)
     shutil.copy2(ffmpeg, destination / ffmpeg.name)
-    vendor = ROOT / "native" / "vendor"
-    shutil.copy2(vendor / "Stretch-LICENSE.txt", destination)
-    shutil.copy2(
-        vendor / "signalsmith-linear" / "LICENSE.txt",
-        destination / "Linear-LICENSE.txt",
-    )
+    shutil.copy2(python_notice(), destination / "Python-LICENSE.txt")
+    for name, source in native_notices(ROOT).items():
+        shutil.copy2(source, destination / name)
     rows = [
+        f"Python {sys.version.split()[0]} — Python Software Foundation License",
         "Signalsmith Stretch 1.3.2 and Signalsmith Linear 0.6.6: MIT; see accompanying licenses.",
         f"FFmpeg: {release}",
         f"Archive: {URL}",
@@ -82,29 +63,13 @@ def collect_notices(destination, ffmpeg, release, asr):
         "",
         "Python distributions and license identifiers (see accompanying notices):",
     ]
-    for name in (*APP_PACKAGES, *(ASR_PACKAGES if asr else ())):
-        try:
-            package = metadata.distribution(name)
-        except metadata.PackageNotFoundError:
-            continue
-        license_name = (
-            package.metadata.get("License-Expression")
-            or package.metadata.get("License")
-            or ""
-        )
-        license_name = (license_name.splitlines() or [""])[0]
-        rows.append(f"{name} {package.version} {license_name}")
-        for file in package.files or ():
-            if ".dist-info" not in file.parts[0] or not any(
-                part.lower() == "licenses"
-                or part.lower().startswith(("license", "copying", "notice"))
-                for part in file.parts[1:]
-            ):
-                continue
-            target = destination / name / Path(*file.parts[1:])
+    for package in packages:
+        rows.append(package_license(package))
+        for name, source in package_notice_files(package):
+            target = destination / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(package.locate_file(file), target)
-    (destination / "THIRD-PARTY.txt").write_text(
+            shutil.copy2(source, target)
+    (destination / THIRD_PARTY_INDEX).write_text(
         "\n".join(rows) + "\n", encoding="utf-8"
     )
 
@@ -154,8 +119,13 @@ def audit_names(names, asr):
         "ffmpeg.exe",
         "index.html",
         "ffmpeg-license.txt",
-        "live-subtitle-generator-license.txt",
-        "third-party.txt",
+        APP_LICENSE_FILE.lower(),
+        THIRD_PARTY_INDEX.lower(),
+        "python-license.txt",
+        "changelog.md",
+        "about.js",
+        "version",
+        "build-info.json",
     }
     missing = required - {path.name for path in paths}
     for asset in ("subtitle.html", "subtitle.css", "subtitle.js"):
@@ -171,16 +141,6 @@ def audit_names(names, asr):
         raise RuntimeError(
             f"Distribution audit failed. Unexpected: {forbidden}, missing: {sorted(missing)}"
         )
-
-
-def installed_versions(packages):
-    versions = {}
-    for package in packages:
-        try:
-            versions[package] = metadata.version(package)
-        except metadata.PackageNotFoundError:
-            versions[package] = None
-    return versions
 
 
 def distribution_name(version, mode):
@@ -202,8 +162,8 @@ def windows_version_resource(version, filename):
         raise ValueError("Windows version components must not exceed 65535")
     numeric = ".".join(map(str, numbers))
     strings = {
-        "ProductName": "Live Subtitle Generator",
-        "FileDescription": "Live Subtitle Generator",
+        "ProductName": APP_NAME,
+        "FileDescription": APP_NAME,
         "FileVersion": numeric,
         "ProductVersion": version,
         "OriginalFilename": filename,
@@ -214,82 +174,42 @@ def windows_version_resource(version, filename):
     return f"""VSVersionInfo(ffi=FixedFileInfo(filevers={numbers!r}, prodvers={numbers!r}, mask=0x3f, flags=0, OS=0x40004, fileType=0x1, subtype=0, date=(0, 0)), kids=[StringFileInfo([StringTable('040904B0', [{entries}])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
 
 
-def build(mode, binary, notices, asr):
+def build(mode, binary, ffmpeg, release, asr):
     from PyInstaller.archive.readers import CArchiveReader
 
     name = "LiveSubtitleGenerator"
     work = ROOT / "build" / "packaging"
     dist = ROOT / "dist"
     work.mkdir(parents=True, exist_ok=True)
-    info = work / "build-info.json"
     version = read_version()
-    info.write_text(
-        json.dumps(
-            make_build_info(
-                version,
-                installed_versions((*APP_PACKAGES, *(ASR_PACKAGES if asr else ()))),
-            ),
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
     resource = work / f"version-{mode}.txt"
     resource.write_text(
         windows_version_resource(version, f"{name}.exe"), encoding="utf-8"
     )
-    command = [
-        sys.executable,
-        "-m",
-        "PyInstaller",
-        "--noconfirm",
-        "--clean",
-        "--noupx",
-        "--windowed",
-        f"--{mode}",
-        "--version-file",
-        str(resource),
-        "--name",
-        name,
-        "--specpath",
-        str(work / "specs"),
-        "--workpath",
-        str(work / "work"),
-        "--distpath",
-        str(dist),
-        "--add-data",
-        f"{ROOT / 'web'}:web",
-        "--add-data",
-        f"{notices}:licenses",
-        "--add-data",
-        f"{info}:.",
-        "--add-data",
-        f"{ROOT / 'VERSION'}:.",
-        "--add-binary",
-        f"{binary}:.",
-        "--add-binary",
-        f"{ROOT / 'build/voice/pymic_voice.dll'}:.",
-        "--additional-hooks-dir",
-        str(ROOT / "build_tools" / "pyinstaller_hooks"),
-        "--exclude-module",
-        "pytest",
-        "--exclude-module",
-        "matplotlib",
-        "--exclude-module",
-        "hf_xet",
-    ]
-    if asr:
-        command += [
-            "--collect-binaries",
-            "ctranslate2",
-            "--collect-data",
-            "faster_whisper",
-        ]
-    else:
-        command += ["--exclude-module", "faster_whisper"]
-    command.append(str(ROOT / "main.py"))
     env = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache"))
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    with TemporaryDirectory(prefix="resources-", dir=work) as staging:
+        command = [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--workpath",
+            str(work / "work"),
+            "--distpath",
+            str(dist),
+            str(ROOT / "build_tools/LiveSubtitleGenerator.spec"),
+            "--",
+            mode,
+            str(binary),
+            str(ffmpeg),
+            release,
+            str(resource),
+            staging,
+        ]
+        if asr:
+            command.append("--asr")
+        subprocess.run(command, cwd=ROOT, env=env, check=True)
     folder = dist / name
     exe = (folder if mode == "onedir" else dist) / f"{name}.exe"
     archive = CArchiveReader(str(exe))
@@ -334,10 +254,8 @@ def main():
     binary, ffmpeg, release = prepare_ffmpeg(
         ROOT / "build" / "ffmpeg", args.ffmpeg_archive
     )
-    notices = ROOT / "build" / "packaging" / ("notices-asr" if asr else "notices-core")
-    collect_notices(notices, ffmpeg, release, asr)
     for mode in ("onedir", "onefile") if args.mode == "both" else (args.mode,):
-        artifact = build(mode, binary, notices, asr)
+        artifact = build(mode, binary, ffmpeg, release, asr)
         if args.distribution:
             destination = ROOT / "dist" / distribution_name(version, mode)
             if mode == "onedir":

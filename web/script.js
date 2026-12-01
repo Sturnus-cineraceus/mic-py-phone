@@ -37,23 +37,10 @@ element('settingsButton').addEventListener('click', () => showSettings());
 element('manageModels').addEventListener('click', () => showSettings('asrModels'));
 element('transcriptViewButton').addEventListener('click', closeSettings);
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !element('settingsView').hidden) closeSettings();
+  if (event.key === 'Escape' && !element('settingsView').hidden && !element('aboutDialog').open) closeSettings();
 });
 
 for (const [id, action] of Object.entries({
   startBtn: startBypass, stopBtn: stopBypass, quickBypass: stopBypass,
   saveBtn: saveSettings, loadBtn: loadSettings, resetBtn: resetSettings,
 })) element(id).addEventListener('click', action);
-
-async function loadBuildInfo() {
-  try {
-    const info = await window.pywebview.api.get_build_info();
-    const dev = info.build_type === 'development' ? ` (dev${info.git_commit ? ', ' + info.git_commit.slice(0, 7) : ''})` : '';
-    element('appVersion').textContent = `Live Subtitle Generator v${info.application_version}${dev}`;
-    element('buildInfo').textContent = JSON.stringify(info, null, 2);
-  } catch (error) {
-    element('appVersion').textContent = 'バージョン情報を取得できません';
-  }
-}
-if (window.pywebview && window.pywebview.api) loadBuildInfo();
-else window.addEventListener('pywebviewready', loadBuildInfo, {once: true});

@@ -38,6 +38,21 @@ class Api:
 
         return get_build_info()
 
+    def get_about_info(self):
+        from .about import about_info
+
+        return about_info()
+
+    def get_about_documents(self, document):
+        from .about import about_documents
+
+        return about_documents(document)
+
+    def open_about_repository(self):
+        from .about import open_repository
+
+        return open_repository()
+
     """Audio bypass API: list/select devices and start/stop a direct input->output passthrough."""
 
     def __init__(self):

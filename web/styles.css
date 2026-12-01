@@ -71,6 +71,14 @@ button[aria-pressed=true] { color:#105446; background:#d3e6dd; font-weight:600 }
 .asr-row { flex-wrap:wrap; margin:10px 0 }
 details { border-top:1px solid #ccd7d2; margin-top:16px; padding-top:10px }
 summary { font-weight:600; cursor:pointer }
+#aboutViewButton { white-space:normal }
+#aboutRepository { color:#17685a }
+#aboutDialog { width:min(720px, calc(100% - 32px)); padding:14px 18px; border:1px solid #aebfba; border-radius:4px; color:inherit; background:white }
+#aboutDialog::backdrop { background:#20383766 }
+#aboutDialog .asr-row { justify-content:space-between; margin-top:0 }
+#aboutDialog h2 { font-size:17px }
+#aboutNotice { width:100% }
+#aboutDocumentBody { max-height:60vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; margin-bottom:0; border:1px solid #d1dcd6 }
 .dsp-row { display:grid; grid-template-columns:1.6fr 1fr 64px; gap:8px; align-items:center; padding:6px 0 }
 .dsp-row input { min-width:0 }
 #asrCatalog { padding:0 }

@@ -6,6 +6,7 @@ from logging.handlers import RotatingFileHandler
 
 import webview
 
+from .about import APP_NAME
 from .api import Api
 from .desktop.controls import DesktopControls
 from .paths import RESOURCE_ROOT, application_directory
@@ -46,13 +47,14 @@ def _configure_logging():
 def main():
     # configure logging early so modules can log failures to file
     _configure_logging()
-    logging.getLogger(__name__).info("Application build: %s", get_build_info())
+    build_info = get_build_info()
+    logging.getLogger(__name__).info("Application build: %s", build_info)
 
     html_path = RESOURCE_ROOT / "web" / "index.html"
     url = html_path.resolve().as_uri()
     api = Api()
     api._window = webview.create_window(
-        "Live Subtitle Generator",
+        f"{APP_NAME} v{build_info['application_version']}",
         url,
         width=900,
         height=700,

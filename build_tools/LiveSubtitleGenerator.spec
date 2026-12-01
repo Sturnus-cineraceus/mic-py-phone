@@ -1,0 +1,75 @@
+# Copyright (c) 2026 frontier lord
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+
+root = Path(SPECPATH).resolve().parent
+sys.path.insert(0, str(root))
+from build_dist import bundled_distributions, collect_notices
+from pymic.version import make_build_info, read_version
+
+parser = argparse.ArgumentParser()
+parser.add_argument("mode", choices=("onedir", "onefile"))
+parser.add_argument("ffmpeg_binary")
+parser.add_argument("ffmpeg_license", type=Path)
+parser.add_argument("ffmpeg_release")
+parser.add_argument("version_resource")
+parser.add_argument("staging", type=Path)
+parser.add_argument("--asr", action="store_true")
+args = parser.parse_args()
+
+datas = [
+    (str(root / name), dest)
+    for name, dest in (
+        ("web", "web"),
+        ("VERSION", "."),
+        ("CHANGELOG.md", "."),
+    )
+]
+binaries = [(args.ffmpeg_binary, "."), (str(root / "build/voice/pymic_voice.dll"), ".")]
+excludes = ["pytest", "matplotlib", "hf_xet"]
+if args.asr:
+    datas += collect_data_files("faster_whisper")
+    binaries += collect_dynamic_libs("ctranslate2")
+else:
+    excludes.append("faster_whisper")
+
+a = Analysis(
+    [str(root / "main.py")],
+    binaries=binaries,
+    datas=datas,
+    hookspath=[str(root / "build_tools/pyinstaller_hooks")],
+    excludes=excludes,
+)
+
+packages = bundled_distributions([*a.pure, *a.binaries, *a.datas, *a.scripts])
+notices = args.staging / "licenses"
+collect_notices(notices, args.ffmpeg_license, args.ffmpeg_release, packages)
+info = args.staging / "build-info.json"
+versions = {package.metadata["Name"]: package.version for package in packages}
+info.write_text(
+    json.dumps(make_build_info(read_version(), versions), ensure_ascii=False, indent=2),
+    encoding="utf-8",
+)
+a.datas.append((info.name, str(info), "DATA"))
+for path in sorted(notices.rglob("*")):
+    if path.is_file():
+        a.datas.append((path.relative_to(args.staging).as_posix(), str(path), "DATA"))
+
+pyz = PYZ(a.pure)
+exe_options = dict(
+    name="LiveSubtitleGenerator",
+    console=False,
+    upx=False,
+    version=args.version_resource,
+)
+if args.mode == "onefile":
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, **exe_options)
+else:
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, **exe_options)
+    coll = COLLECT(exe, a.binaries, a.datas, name="LiveSubtitleGenerator", upx=False)

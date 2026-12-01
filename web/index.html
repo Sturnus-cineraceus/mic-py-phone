@@ -54,7 +54,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <button id="asrModelsButton" type="button" data-pane="asrModels" aria-pressed="false">モデル管理</button>
 <button id="audioViewButton" type="button" data-pane="audioView" aria-pressed="false">音声オプション</button>
 <button id="obsViewButton" type="button" data-pane="obsView" aria-pressed="false">OBS連携</button>
-<button id="diagnosticsViewButton" type="button" data-pane="diagnosticsView" aria-pressed="false">診断</button></nav>
+<button id="diagnosticsViewButton" type="button" data-pane="diagnosticsView" aria-pressed="false">診断</button>
+<button id="aboutViewButton" type="button" data-pane="aboutView" aria-pressed="false">アプリケーション情報</button></nav>
     <div class="panes">
       <section id="recognitionView"><h1>文字起こし</h1><div class="fields">
         <label>認識モデル<select id="asrModel">
@@ -85,7 +86,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           </details></fieldset></form><p id="obsStatus" role="status"></p>
       </section>
       <section id="desktopView" hidden><h1>一般</h1>
-        <details><summary id="appVersion">バージョン情報</summary><pre id="buildInfo"></pre></details>
         <label><input id="asrRecordSession" type="checkbox"> 文字起こしと録音を連動</label>
         <p id="desktopError" class="runtime-error" role="status" hidden></p>
       <form id="desktopForm">
@@ -191,8 +191,28 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <p id="diagnosticBuffers"></p>
       </details>
       </section>
+      <section id="aboutView" hidden>
+        <h1>アプリケーション情報（About）</h1>
+        <p><strong id="aboutName"></strong> <span id="appVersion" role="status"></span></p>
+        <p><a id="aboutRepository" hidden>GitHub リポジトリ</a></p>
+        <p id="aboutLicense"></p>
+        <div class="asr-row">
+          <button type="button" data-about-document="license">ライセンス全文</button>
+          <button type="button" data-about-document="changelog">変更履歴（CHANGELOG）</button>
+          <button type="button" data-about-document="third-party">サードパーティライセンス</button>
+        </div>
+        <details><summary>ビルド詳細</summary><pre id="buildInfo"></pre></details>
+      </section>
     </div>
   </main>
+  <dialog id="aboutDialog" aria-labelledby="aboutDocumentTitle">
+    <div class="asr-row">
+      <h2 id="aboutDocumentTitle"></h2>
+      <form method="dialog"><button autofocus>閉じる</button></form>
+    </div>
+    <select id="aboutNotice" aria-label="通知ファイル" hidden></select>
+    <pre id="aboutDocumentBody" tabindex="0" aria-labelledby="aboutDocumentTitle"></pre>
+  </dialog>
   <div id="asrError" class="error" role="alert" hidden></div>
   <div id="audioRuntimeError" class="error" role="alert" hidden></div>
   <aside id="activityBar" hidden><span id="activitySummary" role="status"></span><button id="quickBypass" hidden>バイパス停止</button></aside>
@@ -215,5 +235,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <script src="js/presets.js"></script>
   <script src="js/obs.js"></script>
   <script src="js/desktop.js"></script>
+  <script src="js/about.js"></script>
 </body>
 </html>
