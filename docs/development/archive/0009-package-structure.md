@@ -2,7 +2,7 @@
 
 - 管理番号 0009
 - 作成日 2026-12-01
-- ステータス 実装中
+- ステータス 完了
 - 対象バージョン 0.3.1
 
 ## 背景と目的
@@ -37,11 +37,12 @@ GUI、音声処理、認識、診断、設定の実装が `pymic/` の直下に�
 | OBS ブラウザソースへの字幕配信 | `subtitles.py` | `obs.py` |
 | 録音と FFmpeg 変換 | `recorder.py` | `recording.py` |
 | 設定とプリセット | `settings_manager.py`, `presets.py` | `config/settings.py`, `config/presets.py` |
-| 通知領域とホットキー | `desktop.py`, `hotkeys.py` | `platform/desktop.py`, `platform/hotkeys.py` |
+| 通知領域とホットキー | `desktop.py`, `hotkeys.py` | `desktop/controls.py`, `desktop/hotkeys.py` |
 | ソース、同梱リソース、配布先のパス | `model_manager.py` のパス関数と各利用元のパス計算 | `paths.py` |
 
 `app.py`、`api.py`、`__main__.py`、`version.py` は直下に置く。
 録音、OBS 配信、字幕整形はそれぞれ一つのモジュールで実装をたどれるため、直下に置く。
+Windows 連携の配置は `desktop/` とし、単体 CLI のファイルを直接実行した際に標準ライブラリの `platform` と名前が衝突するのを避ける。
 通常の録音と診断音声は保存形式とライフサイクルが異なるため、それぞれの機能に置く。
 診断ジャーナルからの書き出しはストリーミング処理を維持し、字幕の時刻整形を通常のエクスポートと共有する。
 
@@ -71,3 +72,28 @@ PyInstaller は引き続き `main.py` を入口にし、静的 import で新し�
 既存の WebRTC VAD hook と faster-whisper のデータ、CTranslate2 のバイナリ収集を検証する。
 ソースと Windows の両配布形式で起動を確認し、`web/`、OBS 字幕リソース、FFmpeg、バージョン情報の参照先を確認する。
 物理デバイスや認識モデルでの確認は実施条件と結果を記録する。
+
+## 実装結果
+
+初期案の `platform/` を `desktop/` に変更した。
+旧 CLI をファイルパスで直接実行する場合、Python は `pymic/` からもモジュールを探す。
+そのため `platform/` を置くと、音声ライブラリが標準ライブラリの `platform` を読み込めなかった。
+
+公開済みの拡張クラスの旧 import は、新しい実装と同一のオブジェクトを返す。
+`pymic.main` と `pymic.Api` は参照したときに読み込む。
+
+## 検証結果
+
+- Chromium を含む既存テストは改修前後とも 104 件成功した。Ruff の解析と整形チェックも通過した。
+- 静的 import グラフにモジュール間またはサブパッケージ間の循環はなく、43 モジュールの読み込みと旧拡張 import を確認した。
+- `python -m pymic` と `python main.py` で WebView2 の表示、JavaScript からの API 呼び出し、終了を確認した。旧単体 CLI のモジュール実行と直接実行は `--help` で確認した。
+- 48 kHz ステレオの合成音声 3,000 ブロックで、DSP 出力が改修前とビット単位で一致した。480 フレームの処理時間は同一プロセスで交互に測定した中央値で、改修前が約 0.174 ms、改修後が約 0.176 ms だった。
+- Whisper small の CPU 推論で日本語 WAV 3 件を比較し、認識区間、テキスト、TXT と SRT の出力が一致した。
+- 認識依存を含む Windows x64 ビルドで、ZIP 版と単一 EXE 版の配布監査を通過した。PyInstaller の内部アーカイブで再配置したモジュールと認識依存を確認した。ビルドスクリプトや hidden import の変更は不要だった。
+- 両配布版を別フォルダーから起動し、WebView2、通知領域、バージョン表示、OBS 用の HTML、CSS、JavaScript、同梱 FFmpeg の実行を確認した。
+- 両配布版でファイル選択ダイアログから WAV を選択し、CPU 認識、診断セッションの保存、TXT、SRT、JSON の生成、ウィンドウを閉じたときの正常終了を確認した。ZIP 版の保存セッションは評価ツールで読み込めた。
+
+## 未確認の項目
+
+物理マイクとスピーカーを使うバイパス、通常録音と音声デバイスを介した再生、グローバルホットキーの実操作、OBS Studio への接続、CUDA 推論は今回の実機確認の範囲外だった。
+音声デバイス処理、録音、ホットキー、OBS の配信経路には既存の自動テストがある。
