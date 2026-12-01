@@ -63,7 +63,8 @@
       byId('activityBar').hidden = !states.some(Boolean);
       byId('quickRecord').hidden = !data.recording || !byId('audioView').hidden && !byId('settingsView').hidden;
       byId('quickBypass').hidden = !data.running || !byId('audioView').hidden && !byId('settingsView').hidden;
-      display('audioRuntimeError', [data.stream_error, data.record_error].filter(Boolean).join(' / '));
+      if (data.voice) window.renderVoiceStatus(data.voice);
+      display('audioRuntimeError', [data.stream_error, data.record_error, data.voice?.error].filter(Boolean).join(' / '));
       byId('monitorMute').setAttribute('aria-pressed', String(data.muted));
       byId('startBtn').disabled = data.running;
       byId('stopBtn').disabled = !data.running;
@@ -74,7 +75,7 @@
       byId('recordStatus').textContent = data.recording ? '録音中' : data.converting ? 'MP3 変換中' : '録音停止中';
       if (byId('audioDiagnostics').open) {
         const stats = await window.pywebview.api.get_audio_diagnostics();
-        display('diagnosticTimes', `処理 ${stats.callbacks} 回 · 中央値 ${stats.median_ms.toFixed(2)} ms · 99%点 ${stats.p99_ms.toFixed(2)} ms · 最大 ${stats.max_ms.toFixed(2)} ms · 締切超過 ${stats.over_deadline} 回`);
+        display('diagnosticTimes', `処理 ${stats.callbacks} 回 · 中央値 ${stats.median_ms.toFixed(2)} ms · 99%点 ${stats.p99_ms.toFixed(2)} ms · 最大 ${stats.max_ms.toFixed(2)} ms · 締切超過 ${stats.over_deadline} 回${stats.voice?.active ? ` · ${stats.voice.engine} ${stats.voice.latency_samples} サンプル遅延 · 直近 ${stats.voice.processing_ms.toFixed(2)} ms` : ''}`);
         display('diagnosticBuffers', `入力不足 ${stats.input_underflow} / 超過 ${stats.input_overflow} · 出力不足 ${stats.output_underflow} / 超過 ${stats.output_overflow}`);
       }
     } catch (error) {

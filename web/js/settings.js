@@ -7,6 +7,7 @@
 (function(){
   async function refreshAllControls(){
     try{
+      await window.refreshVoice();
       if(window.pywebview && window.pywebview.api && window.pywebview.api.get_gain_db){
         const resp = await window.pywebview.api.get_gain_db();
         if(!resp.error && typeof resp.gain_db !== 'undefined'){

@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <div class="transport">
       <button class="primary" id="asrEnabled" disabled>開始</button>
       <button id="asrCancel" title="未処理の認識を打ち切ります" disabled>認識を中止</button>
+      <button id="voiceQuick" aria-pressed="false" disabled>ボイスチェンジャー OFF</button>
       <span id="asrStatus" role="status">接続中</span>
       <div class="level">入力レベル<div class="track"><div id="inputLevelBar"></div></div></div>
     </div>
@@ -120,6 +121,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <div class="dsp-row"><label><input type="checkbox" id="compEnabled"> コンプレッサー</label><input aria-label="コンプレッサーの強さ" id="compRatio" type="range" min="0" max="100" step="1" value="50"><output id="compRatioVal" for="compRatio"></output></div>
 <div class="dsp-row"><label><input type="checkbox" id="dehissEnabled"> 高域ノイズ抑制</label><input aria-label="高域ノイズ抑制の強さ" id="dehissStrength" type="range" min="0" max="100" step="1" value="50"><output id="dehissVal" for="dehissStrength"></output></div>
         <div class="asr-row"><button id="saveBtn">音声設定を保存</button><button id="loadBtn">再読み込み</button><button id="resetBtn">初期値に戻す</button></div></details>
+        <details><summary>ボイスチェンジャー</summary>
+          <fieldset id="voiceFields" disabled>
+            <label><input id="voiceEnabled" type="checkbox"> バイパス出力を変声</label>
+            <label>声質<select id="voicePreset"><option value="">カスタム</option><option value="0,0">標準</option><option value="-4,-15">低音</option><option value="4,15">高音</option><option value="-3,-20">男性風</option><option value="5,20">女性風</option><option value="7,30">子供風</option></select></label>
+            <div class="dsp-row"><label for="pitch">ピッチ</label><input type="range" id="pitch" min="-12" max="12"><output for="pitch"></output></div>
+            <div class="dsp-row"><label for="formant">フォルマント</label><input type="range" id="formant" min="-50" max="50"><output for="formant"></output></div>
+            <div class="dsp-row"><label for="wet">Dry/Wet</label><input type="range" id="wet" min="0" max="100"><output for="wet"></output></div>
+            <button id="voiceReset">変声設定を初期値に戻す</button>
+          </fieldset>
+        </details>
         <details id="audioPresets" class="asr-models">
         <summary>音声プリセット</summary>
         <div class="asr-row">
@@ -183,6 +194,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
   <script src="js/levels.js"></script>
   <script src="js/recording.js"></script>
   <script src="js/bypass.js"></script>
+  <script src="js/voice.js"></script>
   <script src="js/settings.js"></script>
   <script src="script.js"></script>
   <script src="js/transcription.js"></script>

@@ -21,6 +21,11 @@ def test_desktop_settings_and_shared_activity():
           const shortcuts = {bypass: '', record: '', mute: '', transcription: '', window: ''};
           window.state = {supported: true, close_to_tray: false, shortcuts, hotkey_errors: {}};
           window.pywebview = {api: {
+            async voice(patch) {
+              state.voice = Object.assign({enabled: false, pitch: 0, formant: 0, wet: 100},
+                state.voice, patch);
+              return state.voice;
+            },
             async stop_record() { state.recording = false; return {ok: true}; },
             async stop_bypass() { state.running = false; return {ok: true}; },
             async desktop(action, data) {
@@ -35,7 +40,19 @@ def test_desktop_settings_and_shared_activity():
           }};
         """)
         page.goto((Path(__file__).resolve().parents[1] / "web/index.html").as_uri())
+        page.locator("#voiceQuick").click()
+        playwright.expect(page.locator("#voiceQuick")).to_contain_text("出力待機")
         page.locator("#settingsButton").click()
+        page.locator("#audioViewButton").click()
+        page.get_by_text("ボイスチェンジャー", exact=True).click()
+        playwright.expect(page.locator("#voiceEnabled")).to_be_checked()
+        page.locator("#voicePreset").select_option("4,15")
+        playwright.expect(page.locator("#pitch")).to_have_value("4")
+        page.locator("#voiceReset").click()
+        playwright.expect(page.locator("#voiceQuick")).to_have_attribute(
+            "aria-pressed", "false"
+        )
+        playwright.expect(page.locator("#formant")).to_have_value("0")
         page.locator("#desktopViewButton").click()
         playwright.expect(page.locator("#audioView")).to_be_hidden()
         page.locator("#closeToTray").check()
