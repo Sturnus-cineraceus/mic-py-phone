@@ -2,14 +2,14 @@
 
 ## [Unreleased]
 
+## [0.8.0]
+
 ### Changed
 
 - README を利用開始の案内に整理し、ユーザー、開発者、配布担当者向けの文書を分離。
 - Windows セットアップでアプリのインストール先を選択できるように変更。
 - Windows x64 の公開用配布をユーザー単位のセットアップに変更。Intel OpenMP を公式 NuGet から取得し、端末の VC++ ランタイムから NumPy が必要とする DLL を配置する。
 - セットアップ版の設定、モデル、診断データをアプリ本体と別のフォルダーに保存し、更新やアンインストール後も保持する。
-
-## [0.8.0]
 
 ### Added
 
@@ -29,7 +29,7 @@
 - 公開向け Windows x64 配布で PortAudio を標準版の x64 DLL に絞り、GPU 用 cuDNN DLL を配布物から除外。
 
 - Windows 配布物に PyAV のネイティブライブラリと WebView2 SDK の通知を追加。
-- Windows x64 の公開向けビルドでは VC/UCRT と Intel OpenMP を利用者側で導入し、公式の CPython と Python wheel を無改変で使用する。
+- Windows x64 の公開向けビルドでは公式の CPython と Python wheel を無改変で使用する。
 - Windows 配布物からライセンス領域の Python キャッシュと一部のテスト・ビルド用モジュールを除外し、ONNX Runtime、CTranslate2、tokenizers のライセンス文書を追加。
 - 単独録音の開始と停止をメイン画面に移し、録音状態と経過時間を表示。入力マイクと保存ダイアログの初期形式、初期フォルダーは音声オプションで設定。
 - プロジェクト名を PyMIC から Live Subtitle Generator に変更。既存の設定、保存データと Python 拡張の互換性を維持。
