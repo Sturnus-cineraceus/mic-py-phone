@@ -18,7 +18,8 @@ Intel OpenMP の取得で失敗した場合は、インターネット接続を�
 
 ### 保存先とアンインストール
 
-アプリ本体は `%LOCALAPPDATA%\Programs\Live Subtitle Generator` に入る。
+アプリ本体の標準インストール先は `%LOCALAPPDATA%\Programs\Live Subtitle Generator` で、セットアップ時に別のドライブを含む書き込み可能な場所を選択できる。
+再インストールや更新時には前回のインストール先が選択される。
 設定、標準のモデル保存先、診断セッション、ログは `%LOCALAPPDATA%\Live Subtitle Generator` に保存する。
 録音やモデル、診断セッションには従来どおり任意の保存先を指定できる。
 Windows の「インストールされているアプリ」からアンインストールでき、設定やモデル、録音、診断データは更新時とアンインストール時に保持する。

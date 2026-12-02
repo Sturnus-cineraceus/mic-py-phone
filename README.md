@@ -20,6 +20,7 @@ UI は `pywebview` で表示します。
 
 Windows 11 または Windows 10 22H2 の x64 で使えます。
 [GitHub Releases](https://github.com/Sturnus-cineraceus/mic-py-phone/releases) の `live-subtitle-generator-<version>-windows-x64-setup.exe` を実行し、スタートメニューから Live Subtitle Generator を開きます。
+インストール先はセットアップ時に選択できます。標準では `%LOCALAPPDATA%\Programs\Live Subtitle Generator` を使用し、再インストール時は前回の場所を引き継ぎます。
 セットアップは Intel OpenMP を公式配布元から取得します。
 VC++ ランタイムや WebView2 が不足している場合は、セットアップが案内する Microsoft の公式インストーラーを実行してください。
 CPU で文字起こしする場合は、起動後に「モデル管理」から Whisper モデルを導入します。
