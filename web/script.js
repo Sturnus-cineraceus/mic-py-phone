@@ -34,7 +34,9 @@ for (const button of document.querySelectorAll('[data-pane]')) {
   button.addEventListener('click', () => showSettings(button.dataset.pane));
 }
 element('settingsButton').addEventListener('click', () => showSettings());
-element('manageModels').addEventListener('click', () => showSettings('asrModels'));
+for (const id of ['manageModels', 'asrManageModels']) {
+  element(id).addEventListener('click', () => showSettings('asrModels'));
+}
 element('transcriptViewButton').addEventListener('click', closeSettings);
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !element('settingsView').hidden && !element('aboutDialog').open) closeSettings();

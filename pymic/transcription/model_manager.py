@@ -89,10 +89,15 @@ class ModelManager:
         self._lock = threading.Lock()
         self._thread = None
         self._progress = {"state": "idle"}
+        self._local_validation = None
 
     def status(self):
         with self._lock:
             return dict(self._progress)
+
+    def snapshot(self):
+        with self._lock:
+            return self.models(), dict(self._progress)
 
     def _update(self, **values):
         with self._lock:
@@ -132,17 +137,66 @@ class ModelManager:
             raise ValueError("モデルをダウンロードするか既存モデルを指定してください")
         return path
 
+    def _local_signature(self, path):
+        if not path.is_dir():
+            raise ValueError("指定した既存モデルのフォルダーが見つかりません。")
+        vocabulary = "vocabulary.json"
+        if not (path / vocabulary).is_file():
+            vocabulary = "vocabulary.txt"
+        signatures = []
+        for name in sorted(self.REQUIRED | {vocabulary}):
+            try:
+                file = (path / name).stat()
+            except FileNotFoundError as exc:
+                raise ValueError(
+                    f"既存モデルのファイルが見つかりません ({name})"
+                ) from exc
+            if not stat.S_ISREG(file.st_mode) or not file.st_size:
+                raise ValueError(f"既存モデルのファイルを確認してください ({name})")
+            signatures.append(
+                (file.st_ino, file.st_size, file.st_mtime_ns, file.st_ctime_ns)
+            )
+        return path, vocabulary, signatures
+
+    @staticmethod
+    def _validate_local_contents(path, vocabulary):
+        for name, expected_type in (
+            ("config.json", dict),
+            ("tokenizer.json", dict),
+            (vocabulary, list),
+        ):
+            if name.endswith(".json"):
+                with (path / name).open(encoding="utf-8") as stream:
+                    if not isinstance(json.load(stream), expected_type):
+                        raise ValueError(f"モデルの JSON 形式が不正です ({name})")
+        for name in ("model.bin", vocabulary):
+            with (path / name).open("rb") as stream:
+                if not stream.read(1):
+                    raise ValueError(f"既存モデルのファイルを確認してください ({name})")
+
     def validate_local(self, directory):
         path = Path(directory)
-        for name in sorted(self.REQUIRED):
-            file = path / name
-            if not file.is_file() or file.stat().st_size == 0:
-                raise ValueError(f"モデルファイルを確認してください ({name})")
-            if name.endswith(".json"):
-                with file.open(encoding="utf-8") as stream:
-                    if not isinstance(json.load(stream), dict):
-                        raise ValueError(f"モデルの JSON 形式が不正です ({name})")
+        _, vocabulary, _ = self._local_signature(path)
+        self._validate_local_contents(path, vocabulary)
         return path
+
+    def local_problem(self, path):
+        if path is None:
+            return "既存モデルのフォルダーを指定してください。"
+        try:
+            signature = self._local_signature(path)
+        except ValueError as exc:
+            return str(exc)
+        except OSError:
+            return "既存モデルのフォルダーまたはファイルを読み取れません。"
+        if self._local_validation is None or self._local_validation[0] != signature:
+            try:
+                self._validate_local_contents(path, signature[1])
+                problem = None
+            except (OSError, ValueError):
+                problem = "既存モデルのファイルを読み込めません。"
+            self._local_validation = signature, problem
+        return self._local_validation[1]
 
     def cancel(self):
         with self._lock:
@@ -223,7 +277,8 @@ class ModelManager:
             state = "cancelled"
         except Exception as exc:
             state, error = "error", str(exc)
-        self._update(state=state, error=error)
+        if state != "complete":
+            self._update(state=state, error=error)
 
     def _check_cancel(self):
         if self._cancel.is_set():

@@ -23,7 +23,10 @@ def test_transcription_browser_controls():
           let active = false;
           let wav = null;
           let ready = false;
-          window.setReady = (value) => { ready = value; };
+          window.completeDownload = () => {
+            ready = true;
+            download = {...download, state: 'complete', received: download.total};
+          };
           window.many = () => { result = Array.from({length: 205}, (_, index) =>
             ({id:index+2, start:index, end:index+1, text:'長時間の文字起こし結果'})); };
 
@@ -49,6 +52,7 @@ def test_transcription_browser_controls():
             if (action === 'cancel_download') download.state = 'cancelled';
             if (action === 'status') return {active, wav, dependency: true,
                 model: 'small', language: 'ja', device: 'cpu',
+                model_error: ready ? null : 'Whisper small が導入されていません。',
                 state: active ? 'listening' : 'idle',
                 root: 'C:/models', minimum: 1, download,
                 models: [{id: 'small', size: 486212372, ready, installed: ready}],
@@ -62,8 +66,25 @@ def test_transcription_browser_controls():
         playwright.expect(page.locator("#asrEnabled")).to_be_disabled()
         page.locator("#manageModels").click()
         playwright.expect(page.locator("#asrCatalog")).to_be_visible()
+        playwright.expect(
+            page.get_by_role("button", name="Whisper small を使用する")
+        ).to_be_disabled()
+        page.get_by_role("button", name="Whisper small ダウンロード").click()
+        playwright.expect(page.locator("#asrProgress")).to_have_js_property("value", 15)
+        page.locator("#asrDownloadCancel").click()
+        page.get_by_role("button", name="Whisper small 再試行").click()
+        playwright.expect(page.locator("#asrProgress")).to_have_js_property("value", 15)
         page.locator("#transcriptViewButton").click()
-        page.evaluate("setReady(true)")
+        playwright.expect(page.locator("#guideText")).to_contain_text(
+            "導入されていません"
+        )
+        playwright.expect(page.locator("#asrEnabled")).to_be_disabled()
+        page.evaluate("completeDownload()")
+        playwright.expect(page.locator("#modelGuide")).to_be_hidden()
+        playwright.expect(page.locator("#asrEnabled")).to_be_enabled()
+        playwright.expect(page.locator("#modelSummary")).to_contain_text(
+            "Whisper small"
+        )
         playwright.expect(page.locator("#audioView")).to_be_hidden()
         playwright.expect(page.locator("#asrEnabled")).to_have_text("開始")
         assert page.locator("#asrLanguage").input_value() == "ja"
@@ -115,14 +136,8 @@ def test_transcription_browser_controls():
         assert page.evaluate("calls.some(([action]) => action === 'cancel')")
         page.locator("#asrClear").click()
         playwright.expect(page.locator("#asrResults")).to_be_hidden()
-        page.evaluate("setReady(false)")
-        page.locator("#manageModels").click()
-        page.get_by_role("button", name="Whisper small ダウンロード").click()
-        playwright.expect(page.locator("#asrProgress")).to_have_js_property("value", 15)
-        page.locator("#asrDownloadCancel").click()
-        playwright.expect(
-            page.get_by_role("button", name="Whisper small 再試行")
-        ).to_be_visible()
+        page.locator("#settingsButton").click()
+        playwright.expect(page.locator("#asrCatalog")).to_contain_text("選択中")
         assert page.evaluate(
             "document.documentElement.scrollWidth === document.documentElement.clientWidth"
         )

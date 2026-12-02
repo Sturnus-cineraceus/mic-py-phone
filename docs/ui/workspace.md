@@ -17,9 +17,9 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 | 診断モード | メイン画面上部、録音ボタンの右側で次の文字起こしの診断記録を有効にする | `recording.js` は transcription の set_diagnostic_mode を呼び、desktop の status で状態を同期する |
 | 字幕配信 | メイン画面で開始と停止、設定で URL のコピーと確認、字幕スタイルの調整 | `obs.js` は obs の status、configure、open を呼び、応答の稼働状態を表示する |
 | 日常の状態 | 入力レベル、認識状態、時刻付き結果、欠落、エラー、モデル名、演算デバイス、セッション記録 | `levels.js` が get_levels、`transcription.js` が status の差分を取得。画面に最新200件、コピーと保存に直近10,000件を使う |
-| 文字起こし設定 | モデル、CPU/CUDA、コピーとTXTの時刻 | configure、set_timestamps。入力言語は切り替える頻度を考慮してメインに配置 |
+| 文字起こし設定 | 選択中のモデルとモデル管理への入口、CPU/CUDA、コピーとTXTの時刻 | configure、set_timestamps。入力言語は切り替える頻度を考慮してメインに配置 |
 | 一般設定 | 閉じるときの常駐、バイパス、消音、録音、文字起こし、表示切替の各ホットキー | `desktop.js` から desktop の configure でまとめて保存し、status で登録エラーを表示 |
-| モデル管理 | 導入状態、取得、進捗、中止、再試行、削除確認、外部モデルと保存先の指定 | transcription の download、cancel_download、delete、choose_external、choose_root。使用モデルが未導入ならメインに管理画面への入口を表示 |
+| モデル管理 | モデルの特徴と容量、導入と選択の状態、取得と中止、削除、既存モデルの指定と解除、保存先の変更 | transcription の download、cancel_download、select_model、delete、choose_external、clear_external、choose_root。使用モデルが利用できない場合はメインに理由と管理画面への入口を表示 |
 | 音声オプション | 入出力機器、機器の再取得、バイパス、モニター消音、出力レベル、録音形式と初期保存先 | `devices.js` と `bypass.js` は既存のデバイスとストリームの API を使用。`recording.js` は recording_preferences を使って保存ダイアログの初期値を設定 |
 | 音質の詳細設定 | ゲイン、ゲート、HPF、コンプレッサー、高域抑制の有効化または強さ。音声設定の保存、再読込、初期化 | `controls/` の各モジュールがゲインまたは各処理の setter を使用。`settings.js` が保存、復元、表示更新を担当 |
 | プリセット | 新規保存、適用、更新、改名、複製、削除確認、JSON入出力 | `presets.js` から preset API。デバイス番号と録音設定はプリセットの対象外 |
@@ -39,6 +39,8 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 音質の試聴中は保存済みの設定へ戻せるよう、保存と再読込を明示操作として残した。
 
 認識モデル、言語、演算デバイス、モデル保存先、外部モデル、セッション保存先は既存の `transcription.json` を使用する。
+モデル未選択とフォルダー指定解除は、それぞれ `model` と `external` の `null` で保存する。
+モデル管理は取得状態と導入状態を同時に取得し、選択中のモデルの利用可否も同じ status 応答に含める。
 時刻付きテキストの有無も `transcription.json` に保存する。
 WAV のパスと入力ソースは起動中だけ保持する。
 診断モードは起動中だけ保持し、ホットキーから開始した文字起こしにも適用する。

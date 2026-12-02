@@ -66,12 +66,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <button id="aboutViewButton" type="button" data-pane="aboutView" aria-pressed="false">アプリケーション情報</button></nav>
     <div class="panes">
       <section id="recognitionView"><h1>文字起こし</h1><div class="fields">
-        <label>認識モデル<select id="asrModel">
-          <option value="small">Whisper small（標準）</option>
-          <option value="base">Whisper base（軽量）</option>
-          <option value="large-v3-turbo">Whisper large-v3-turbo（高精度）</option>
-          <option value="external">指定した既存モデル</option>
-        </select></label><label>演算デバイス<select id="asrDevice">
+        <div class="asr-row"><span id="asrSelectedModel"></span><button id="asrManageModels" type="button">モデル管理</button></div>
+        <label>演算デバイス<select id="asrDevice">
           <option value="cpu">CPU</option><option value="cuda">NVIDIA GPU (CUDA)</option>
         </select></label>
         <label><input id="asrTimestamps" type="checkbox"> コピーとTXTに時刻を含める</label>
@@ -107,13 +103,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </section>
       <section id="asrModels" hidden><h1>モデル管理</h1><p id="asrDependency" hidden>文字起こし用の依存パッケージを導入してください（python -m pip install -r requirements-asr.txt）。</p>
         <div class="asr-row"><button id="asrChooseRoot" type="button">保存先を変更</button><span id="asrRoot"></span></div>
-        <div class="asr-row"><button id="asrChooseExternal" type="button">既存モデルを指定</button><span id="asrExternal"></span></div>
         <ul id="asrCatalog"></ul>
+        <div class="asr-row"><strong>既存モデル</strong><span id="asrExternalState"></span></div>
+        <p id="asrExternal">フォルダー未指定</p>
+        <div class="asr-row">
+          <button id="asrChooseExternal" type="button">フォルダーを指定</button>
+          <button id="asrSelectExternal" type="button" disabled>使用する</button>
+          <button id="asrClearExternal" type="button" disabled>指定を解除</button>
+        </div>
         <div id="asrDownloadRow" class="asr-row" hidden>
           <progress id="asrProgress" aria-label="モデル取得の進捗" max="100" value="0"></progress>
           <button id="asrDownloadCancel" type="button">ダウンロードを中止</button>
         </div>
         <p id="asrDownloadStatus" role="status"></p>
+        <p id="asrModelError" class="runtime-error" role="status" hidden></p>
         <div id="asrDeleteConfirmation" class="asr-row" hidden>
           <span id="asrDeleteQuestion"></span>
           <button id="asrDelete" type="button">削除する</button>

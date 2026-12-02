@@ -85,6 +85,7 @@ summary { font-weight:600; cursor:pointer }
 .dsp-row input { min-width:0 }
 #asrCatalog { padding:0 }
 #asrCatalog li { justify-content:space-between; padding:8px 0; border-bottom:1px solid #d6dfda }
+#asrExternal { overflow-wrap:anywhere }
 #asrSavedResults button { white-space:normal; text-align:left }
 #modelGuide,.error,#activityBar { font-size:12px; padding:5px 12px; background:#f5ead2; overflow-wrap:anywhere }
 #modelGuide { display:flex; align-items:center; justify-content:space-between }

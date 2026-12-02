@@ -20,6 +20,8 @@ from ..transcription.model_manager import (
 from .diagnostics import events, load_session, package_version, read_interval
 from .transcription import TranscriptionSession
 
+_UNCHANGED = object()
+
 
 class TranscriptionControls:
     def __init__(self, preferences=None, session=None):
@@ -37,6 +39,8 @@ class TranscriptionControls:
         self.session_root = application_directory() / "sessions"
         self.opened_session = None
         self.preference_error = None
+        self._download_handled = False
+        implicit_model = False
         try:
             data = json.loads(self.preferences.read_text(encoding="utf-8"))
             self.root = resolve_path(data.get("root") or "models")
@@ -44,22 +48,29 @@ class TranscriptionControls:
             self.external = (
                 resolve_path(data["external"]) if data.get("external") else None
             )
-            self.model = data.get("model", "small")
+            self.model = data.get("model")
             self.language = data.get("language", "ja")
             self.device = data.get("device", "cpu")
             if (
-                self.model not in (*CATALOG, "external")
+                self.model not in (*CATALOG, "external", None)
                 or self.device not in ("cpu", "cuda")
                 or self.language not in ("ja", "en", "auto")
             ):
                 raise ValueError("設定値が無効です")
             self.timestamps = data.get("timestamps") is True
+            implicit_model = "model" not in data
         except (OSError, ValueError, TypeError, AttributeError) as exc:
             self.root, self.external = resolve_path("models"), None
-            self.model, self.language, self.device = "small", "ja", "cpu"
+            self.model, self.language, self.device = None, "ja", "cpu"
             if not isinstance(exc, FileNotFoundError):
                 self.preference_error = str(exc)
+            else:
+                implicit_model = True
         self.manager = ModelManager(self.root)
+        if implicit_model and any(
+            row["id"] == "small" and row["ready"] for row in self.manager.models()
+        ):
+            self.model = "small"
 
     def _save(self, *, root, external, model, language, device):
         data = dict(
@@ -87,7 +98,13 @@ class TranscriptionControls:
         )
 
     def _configure(
-        self, *, root=None, external=None, model=None, language=None, device=None
+        self,
+        *,
+        root=None,
+        external=_UNCHANGED,
+        model=_UNCHANGED,
+        language=None,
+        device=None,
     ):
         if self.session.active:
             raise ValueError("設定を変更するには文字起こしを停止してください")
@@ -99,30 +116,63 @@ class TranscriptionControls:
         root = root or self.root
         self._save(
             root=root,
-            external=external or self.external,
-            model=model or self.model,
+            external=self.external if external is _UNCHANGED else external,
+            model=self.model if model is _UNCHANGED else model,
             language=language or self.language,
             device=device or self.device,
         )
         if root != self.manager.root:
             self.manager = ModelManager(root)
+            self._download_handled = False
 
-    def _model_loader(self):
-        if self.model == "external":
+    def _model_loader(self, model):
+        if model == "external":
             if self.external is None:
                 raise ValueError("既存モデルのフォルダーを指定してください")
-            path = self.external
-            return lambda: self.manager.validate_local(path)
-        model, manager = self.model, self.manager
+            path = self.manager.validate_local(self.external)
+            manager = self.manager
+            return lambda: manager.validate_local(path)
+        if model is None:
+            raise ValueError("モデル管理で使用モデルを選択してください")
+        manager = self.manager
         manager.local_model(model)
         return lambda: manager.verify_catalog(model)
 
+    @staticmethod
+    def _model_problem(model, models, external_error):
+        if model is None:
+            return "モデル管理で使用モデルを選択してください。"
+        if model == "external":
+            return external_error
+        row = next(row for row in models if row["id"] == model)
+        if row["ready"]:
+            return None
+        if row["installed"]:
+            return f"Whisper {model} のファイルが不足または破損しています。"
+        return f"Whisper {model} が導入されていません。"
+
+    def _model_snapshot(self):
+        models, download = self.manager.snapshot()
+        external_error = self.manager.local_problem(self.external)
+        problem = self._model_problem(self.model, models, external_error)
+        if (
+            download["state"] == "complete"
+            and not self._download_handled
+            and (not problem or not self.session.active)
+        ):
+            name = download["model"]
+            if problem and not self._model_problem(name, models, external_error):
+                self._configure(model=name)
+                problem = None
+            self._download_handled = True
+        return models, download, external_error, problem
+
     def configure_session(self, data):
-        model = data.get("model")
+        model = data.get("model", self.model)
         language = data.get("language")
         device = data.get("device")
         if (
-            model not in (*CATALOG, "external")
+            model not in (*CATALOG, "external", None)
             or language not in ("ja", "en", "auto")
             or device not in ("cpu", "cuda")
         ):
@@ -132,6 +182,8 @@ class TranscriptionControls:
             raise ValueError("入力ソースを選択してください")
         if self.session.active:
             raise ValueError("設定を変更するには文字起こしを停止してください")
+        if model is not None and model != self.model:
+            self._model_loader(model)
         if (model, language, device) != (self.model, self.language, self.device):
             self._configure(model=model, language=language, device=device)
         self.source_kind = source
@@ -141,8 +193,18 @@ class TranscriptionControls:
             active and self.session.diagnostics is not None
         )
 
+    @staticmethod
+    def _microphone_index(api):
+        index = api.selected_input
+        if index is None:
+            default = audio_device.get_default_device()
+            index = default[0] if default else None
+        return index if index is not None and index >= 0 else None
+
     def start(self, api, data):
+        self._model_snapshot()
         self.configure_session(data)
+        load_model = self._model_loader(self.model)
         if self.source_kind == "wav":
             if self.wav is None:
                 raise ValueError("WAV ファイルを選択してください")
@@ -152,11 +214,8 @@ class TranscriptionControls:
             if bypass is not None and bypass.is_running():
                 source = MicrophoneSource(api.selected_input, bypass=bypass)
             else:
-                default = audio_device.get_default_device() or []
-                index = api.selected_input
-                if index is None and default:
-                    index = default[0]
-                if index is None or index < 0:
+                index = self._microphone_index(api)
+                if index is None:
                     raise ValueError("入力マイクを選択してください")
                 source = MicrophoneSource(index)
         recording = None
@@ -196,7 +255,7 @@ class TranscriptionControls:
             )
         self.session.start(
             source,
-            self._model_loader(),
+            load_model,
             None if self.language == "auto" else self.language,
             self.device,
             api._collect_pipeline_settings(),
@@ -204,7 +263,8 @@ class TranscriptionControls:
         )
         self._diagnostic_armed = False
 
-    def status(self, data):
+    def status(self, data, api=None):
+        models, download, external_error, model_error = self._model_snapshot()
         session = self.session.status(int(data.get("after", 0)))
         return dict(
             **session,
@@ -213,13 +273,21 @@ class TranscriptionControls:
             diagnostic_mode=self.diagnostic_mode(session["active"]),
             timestamps=self.timestamps,
             source=self.source_kind,
+            mic_ready=api is None
+            or (
+                api._bypass_controller is not None
+                and api._bypass_controller.is_running()
+            )
+            or self._microphone_index(api) is not None,
             wav=str(self.wav) if self.wav else None,
             external=str(self.external) if self.external else None,
+            external_error=external_error,
             model=self.model,
+            model_error=model_error,
             language=self.language,
             device=self.device,
-            models=self.manager.models(),
-            download=self.manager.status(),
+            models=models,
+            download=download,
             dependency=importlib.util.find_spec("faster_whisper") is not None,
             preference_error=self.preference_error,
         )
@@ -285,7 +353,7 @@ class TranscriptionControls:
                 sd.stop()
                 return dict(ok=True)
             if action == "status":
-                return self.status(data)
+                return self.status(data, api)
             if action == "set_diagnostic_mode":
                 with api._record_lock:
                     if (
@@ -316,7 +384,6 @@ class TranscriptionControls:
                     self.start(
                         api,
                         dict(
-                            model=self.model,
                             language=self.language,
                             device=self.device,
                             source=self.source_kind,
@@ -337,17 +404,34 @@ class TranscriptionControls:
                     return {"copied": True}
                 return {"text": content}
             elif action == "download":
+                self._model_snapshot()
                 self.manager.download(data.get("model"))
+                self._download_handled = False
             elif action == "cancel_download":
                 self.manager.cancel()
+            elif action == "select_model":
+                name = data.get("model")
+                if name not in (*CATALOG, "external"):
+                    raise ValueError("使用するモデルを選択してください")
+                self._model_loader(name)
+                self._configure(model=name)
+            elif action == "clear_external":
+                self._model_snapshot()
+                self._configure(
+                    external=None,
+                    model=None if self.model == "external" else self.model,
+                )
             elif action == "delete":
                 if self.session.active:
                     raise ValueError("モデルを削除するには文字起こしを停止してください")
+                self._model_snapshot()
                 name = data.get("model")
                 path = self.manager.root / name if name in CATALOG else None
                 if path is not None and path.resolve() == self.external:
                     raise ValueError("既存モデルとして指定されているフォルダーです")
                 self.manager.delete(name)
+                if self.model == name:
+                    self._configure(model=None)
             else:
                 raise ValueError("未対応の操作です")
             return {"ok": True}
@@ -405,10 +489,13 @@ class TranscriptionControls:
                 elif action == "choose_wav":
                     self.wav = path
                 elif action == "choose_root":
+                    self._model_snapshot()
                     self._configure(root=path)
                 else:
                     self.manager.validate_local(path)
-                    self._configure(external=path, model="external")
+                    if path != self.external:
+                        self._model_snapshot()
+                        self._configure(external=path)
         return {"selected": bool(selected)}
 
     def begin_close(self):
@@ -425,3 +512,4 @@ class TranscriptionControls:
                 self.session.close()
             finally:
                 self.manager.close()
+                self._model_snapshot()

@@ -13,6 +13,12 @@
     recognizing: '認識中', draining: '残りの音声を処理中', stopped: '完了',
     cancelling: '中止中', cancelled: '中止しました', error: 'エラー',
   };
+  const modelFeatures = {
+    small: '標準',
+    base: '軽量',
+    'large-v3-turbo': '高精度',
+  };
+  const modelName = (model) => model === 'external' ? '既存モデル' : 'Whisper ' + model;
   let cursor = 0;
   let minimum = 0;
   let catalogKey = '';
@@ -49,7 +55,7 @@
       commandError = error.message || String(error);
     } finally {
       busy = false;
-      await update();
+      await update(true);
     }
   }
 
@@ -96,32 +102,46 @@
   function renderModels(data) {
     const download = data.download;
     const downloading = ['downloading', 'cancelling'].includes(download.state);
-    const key = JSON.stringify([data.models, data.active, downloading, download.state, download.model]);
+    const key = JSON.stringify([data.models, data.model, data.root, data.external, data.active, download.state, download.model]);
     if (catalogKey !== key) {
       catalogKey = key;
+      control('DeleteConfirmation').hidden = true;
       control('Catalog').replaceChildren(...data.models.map((model) => {
         const row = document.createElement('li');
         row.className = 'asr-row';
+        const name = modelName(model.id);
+        const selected = data.model === model.id;
         const label = document.createElement('span');
-        const state = model.ready ? '導入済み' : model.installed ? '要再導入' : '未導入';
-        label.textContent = 'Whisper ' + model.id + ' · ' + Math.round(model.size / 1000000) + ' MB · ' + state;
+        const state = downloading && download.model === model.id ? 'ダウンロード中'
+          : model.ready ? '導入済み' : model.installed ? '要再導入' : '未導入';
+        label.textContent = [name, modelFeatures[model.id], Math.round(model.size / 1000000) + ' MB',
+          state, selected ? '選択中' : ''].filter(Boolean).join(' · ');
+        const actions = document.createElement('div');
+        actions.className = 'asr-row';
+        const select = document.createElement('button');
+        select.type = 'button';
+        select.textContent = '使用する';
+        select.setAttribute('aria-label', name + ' を使用する');
+        select.disabled = data.active || !model.ready || selected;
+        select.addEventListener('click', () => command('select_model', {model: model.id}));
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = downloading || (model.installed && data.active);
         const canRetry = model.id === download.model && ['error', 'cancelled'].includes(download.state);
         button.textContent = model.installed ? '削除…' : canRetry ? '再試行' : 'ダウンロード';
-        button.setAttribute('aria-label', 'Whisper ' + model.id + ' ' + button.textContent);
+        button.setAttribute('aria-label', name + ' ' + button.textContent);
         button.addEventListener('click', () => {
           if (model.installed) {
             deleting = model.id;
-            control('DeleteQuestion').textContent = 'Whisper ' + model.id + ' を削除しますか？';
+            control('DeleteQuestion').textContent = name + ' を削除しますか？';
             control('DeleteConfirmation').hidden = false;
             control('Keep').focus();
           } else {
             command('download', {model: model.id});
           }
         });
-        row.append(label, button);
+        actions.append(select, button);
+        row.append(label, actions);
         return row;
       }));
     }
@@ -129,6 +149,14 @@
     control('DownloadCancel').disabled = download.state === 'cancelling';
     control('ChooseRoot').disabled = data.active || downloading;
     control('ChooseExternal').disabled = data.active;
+    control('ChooseExternal').textContent = data.external ? 'フォルダーを変更' : 'フォルダーを指定';
+    control('SelectExternal').disabled = data.active || !data.external || !!data.external_error || data.model === 'external';
+    control('ClearExternal').disabled = data.active || !data.external;
+    control('External').textContent = data.external || 'フォルダー未指定';
+    control('ExternalState').textContent = [
+      data.external && (data.external_error || '利用可能'),
+      data.model === 'external' && '選択中',
+    ].filter(Boolean).join(' · ');
     control('Progress').value = download.total ? 100 * download.received / download.total : 0;
     const labels = {
       downloading: '取得・検証中 ' + Math.floor(control('Progress').value) + '%',
@@ -139,8 +167,12 @@
   }
 
   let polling = false;
-  async function update() {
-    if (polling) return;
+  let refreshRequested = false;
+  async function update(immediate = false) {
+    if (polling) {
+      refreshRequested ||= immediate;
+      return;
+    }
     polling = true;
     const version = requestVersion;
     try {
@@ -154,31 +186,34 @@
         updateSourceFields();
       }
       control('Timestamps').checked = !!data.timestamps;
-      control('Model').value = data.model;
       control('Language').value = data.language;
       control('Device').value = data.device;
       control('Configuration').disabled = data.active;
       byId('micSettings').disabled = data.active;
       for (const id of ['SessionRoot', 'OpenSession']) control(id).disabled = data.active;
       control('RecordingPath').textContent = data.recording_path || data.session_root || '';
-      const modelReady = data.model === 'external' ? !!data.external : data.models.some(m => m.id === data.model && m.ready);
       const guide = !data.dependency ? '文字起こしには faster-whisper が必要です。'
-        : !modelReady ? '選択した認識モデルを準備してください。' : '';
+        : data.model_error;
       byId('modelGuide').hidden = !guide;
-      byId('guideText').textContent = guide;
-      byId('modelSummary').textContent = [data.model, data.device?.toUpperCase()].filter(Boolean).join('  ·  ');
+      byId('guideText').textContent = guide || '';
+      const selection = data.model ? modelName(data.model) : 'モデル未選択';
+      control('SelectedModel').textContent = selection;
+      byId('modelSummary').textContent = [selection, data.device?.toUpperCase()].filter(Boolean).join('  ·  ');
       byId('sessionActivity').textContent = data.active && data.recording_path ? 'セッション記録中' : '';
+      const inputError = control('Source').value === 'wav'
+        ? (data.wav ? '' : 'WAV ファイルを選択してください')
+        : (data.mic_ready === false ? '入力マイクを選択してください' : '');
       enabled.textContent = data.active ? '停止' : '開始';
-      enabled.title = data.active ? '受け付けた音声を最後まで認識します' : '文字起こしを開始します';
+      enabled.title = data.active ? '受け付けた音声を最後まで認識します'
+        : guide || inputError || '文字起こしを開始します';
       enabled.disabled = data.active ? ['draining', 'cancelling'].includes(data.state)
-        : !!guide || (control('Source').value === 'wav' && !data.wav);
-      for (const id of ['Model', 'Device']) control(id).disabled = data.active;
+        : !!(guide || inputError);
+      control('Device').disabled = data.active;
       control('Cancel').disabled = !data.active || data.state === 'cancelling';
       control('ChooseWav').disabled = data.active;
       control('Status').textContent = states[data.state] || data.state;
       control('WavPath').textContent = data.wav?.split(/[\\/]/).pop() || 'ファイル未選択';
       control('Root').textContent = data.root;
-      control('External').textContent = data.external || 'フォルダー未指定';
       control('Dependency').hidden = data.dependency;
       control('WavPath').title = data.wav || '';
       renderModels(data);
@@ -189,11 +224,18 @@
         data.preference_error].filter(Boolean).join(' / ');
       control('Error').hidden = !error;
       control('Error').textContent = error || '';
+      const modelError = [commandError, data.preference_error].filter(Boolean).join(' / ');
+      control('ModelError').hidden = !modelError;
+      control('ModelError').textContent = modelError;
     } catch (error) {
       control('Error').hidden = false;
       control('Error').textContent = error.message || String(error);
     } finally {
       polling = false;
+      if (refreshRequested) {
+        refreshRequested = false;
+        await update();
+      }
     }
   }
 
@@ -217,7 +259,7 @@
   }
 
   const settings = () => ({
-    source: control('Source').value, model: control('Model').value,
+    source: control('Source').value,
     language: control('Language').value, device: control('Device').value,
   });
   function updateSourceFields() {
@@ -238,9 +280,9 @@
         settingsWrites--;
       }
     });
-    pendingSettings.then(update);
+    pendingSettings.then(() => update(true));
   }
-  for (const name of ['Source', 'Model', 'Language', 'Device']) {
+  for (const name of ['Source', 'Language', 'Device']) {
     control(name).addEventListener('change', () => savePreference('configure', settings()));
   }
   control('Timestamps').addEventListener('change', () => savePreference('set_timestamps', {timestamps: control('Timestamps').checked}));
@@ -251,9 +293,9 @@
   control('Cancel').addEventListener('click', () => command('cancel'));
   control('ChooseWav').addEventListener('click', () => command('choose_wav'));
   control('ChooseRoot').addEventListener('click', () => command('choose_root'));
-  control('ChooseExternal').addEventListener('click', () => command('choose_external', {}, (response) => {
-    if (response.selected) control('Model').value = 'external';
-  }));
+  control('ChooseExternal').addEventListener('click', () => command('choose_external'));
+  control('SelectExternal').addEventListener('click', () => command('select_model', {model: 'external'}));
+  control('ClearExternal').addEventListener('click', () => command('clear_external'));
   control('DownloadCancel').addEventListener('click', () => command('cancel_download'));
   control('Keep').addEventListener('click', () => { control('DeleteConfirmation').hidden = true; });
   control('Delete').addEventListener('click', () => {
