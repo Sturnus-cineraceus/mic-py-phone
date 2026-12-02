@@ -50,12 +50,7 @@ def test_git_build_info(tmp_path):
 
 def test_distribution_and_resource():
     assert (
-        distribution_name("1.2.3", "onedir")
-        == "live-subtitle-generator-1.2.3-windows-x64.zip"
-    )
-    assert (
-        distribution_name("1.2.3", "onefile")
-        == "live-subtitle-generator-1.2.3-portable.exe"
+        distribution_name("1.2.3") == "live-subtitle-generator-1.2.3-windows-x64-setup"
     )
     resource = windows_version_resource("1.2.3", "LiveSubtitleGenerator.exe")
     assert "(1, 2, 3, 0)" in resource and "1.2.3.0" in resource
