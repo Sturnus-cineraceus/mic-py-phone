@@ -98,8 +98,12 @@ def test_recording_controls_on_main_screen():
           let preferences = {format: 'wav', directory: ''};
           window.pywebview = {api: {
             async desktop() { return {...activity}; },
-            async transcription(action) {
+            async transcription(action, data) {
               if (action !== 'status') asrCommands.push(action);
+              if (action === 'set_diagnostic_mode') {
+                activity.diagnostic_mode = data.enabled;
+                return {diagnostic_mode: activity.diagnostic_mode};
+              }
               return {active: false, models: [], download: {}};
             },
             async open_save_file_dialog() {
@@ -137,9 +141,21 @@ def test_recording_controls_on_main_screen():
         button = page.locator("#recordButton")
         status = page.locator("#recordStatus")
         elapsed = page.get_by_role("timer", name="録音経過時間")
+        diagnostic = page.get_by_role("checkbox", name="診断モード")
         playwright.expect(button).to_have_text("録音開始")
         playwright.expect(button).to_be_enabled()
         playwright.expect(elapsed).to_have_text("00:00:00")
+        playwright.expect(diagnostic).not_to_be_checked()
+        for width, height in ((900, 700), (520, 480), (416, 350)):
+            page.set_viewport_size({"width": width, "height": height})
+            assert page.evaluate("""() => {
+              const record = document.querySelector('#recordButton').getBoundingClientRect();
+              const layout = document.querySelector('.diagnostic-mode').getBoundingClientRect();
+              const source = document.querySelector('#asrConfiguration').getBoundingClientRect();
+              return record.left >= 0 && record.bottom <= source.top &&
+                layout.left > record.right && layout.right <= innerWidth &&
+                layout.top < record.bottom && layout.bottom > record.top;
+            }""")
 
         button.click()
         playwright.expect(button).to_be_disabled()
@@ -159,6 +175,7 @@ def test_recording_controls_on_main_screen():
         playwright.expect(button).to_have_text("録音停止")
         playwright.expect(status).to_have_text("録音中")
         playwright.expect(status).to_have_class("recording")
+        playwright.expect(diagnostic).to_be_disabled()
         page.evaluate("activity.record_elapsed_seconds = 65")
         playwright.expect(elapsed).to_have_text("00:01:05")
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -173,6 +190,17 @@ def test_recording_controls_on_main_screen():
         playwright.expect(elapsed).to_have_text("00:01:05")
         page.evaluate("activity.converting = false")
         playwright.expect(button).to_be_enabled()
+
+        diagnostic.check()
+        playwright.expect(diagnostic).to_be_checked()
+        assert page.evaluate("asrCommands") == ["set_diagnostic_mode"]
+        page.evaluate("activity.transcribing = true")
+        playwright.expect(diagnostic).to_be_disabled()
+        page.evaluate(
+            "Object.assign(activity, {transcribing: false, diagnostic_mode: false})"
+        )
+        playwright.expect(diagnostic).not_to_be_checked()
+        playwright.expect(diagnostic).to_be_enabled()
 
         page.locator("#settingsButton").click()
         page.locator("#audioViewButton").click()

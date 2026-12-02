@@ -49,26 +49,43 @@ def no_io(*args, **kwargs):
     )
 
 
-def test_recording_preferences_restore_and_apply_to_desktop_start(
-    tmp_path, monkeypatch
-):
+def test_diagnostic_mode_is_not_restored_from_preferences(tmp_path, monkeypatch):
     api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
     controls = api._transcription
     controls.session_root = tmp_path / "sessions"
-    assert api.transcription(
-        "configure", dict(CONFIG, record_session=True, detailed=False)
-    )["ok"]
+    arm = {"enabled": True}
+    assert api.transcription("set_diagnostic_mode", arm) == {"diagnostic_mode": True}
+    assert api.desktop()["diagnostic_mode"]
     assert api.transcription("set_timestamps", {"timestamps": True})["ok"]
-    restored = TranscriptionControls(controls.preferences, controls.session)
+    settings = json.loads(controls.preferences.read_text(encoding="utf-8"))
+    assert {"record_session", "detailed", "diagnostic_mode"}.isdisjoint(settings)
+    controls.preferences.write_text(
+        json.dumps(
+            dict(settings, record_session=True, detailed=True, diagnostic_mode=True)
+        ),
+        encoding="utf-8",
+    )
+    api._close()
+    restored = TranscriptionControls(
+        controls.preferences,
+        TranscriptionSession(
+            controls.session.engine_factory, controls.session.worker_factory
+        ),
+    )
     restored.wav = controls.wav
     restored.source_kind = "wav"
+    api = Api()
     api._transcription = restored
     status = api.transcription("status")
-    assert status["record_session"] and status["timestamps"] and not status["detailed"]
+    assert not status["diagnostic_mode"] and status["timestamps"]
+    assert restored.session_root == controls.session_root
+    assert api.transcription(
+        "configure", dict(CONFIG, record_session=True, detailed=True)
+    )["ok"]
     assert api.transcription("toggle_desktop")["ok"]
     restored.session.thread.join(5)
     assert restored.session.state == "stopped"
-    assert restored.session.diagnostics.path.parent == controls.session_root
+    assert not restored.session_root.exists()
 
 
 def test_noise_gate_control_updates_settings(monkeypatch):
@@ -144,9 +161,16 @@ def test_cancel_during_inference_discards_pending_and_releases(tmp_path, monkeyp
 
     engine = Engine()
     api = application(tmp_path, engine, monkeypatch)
-    session = api._transcription.session
+    controls = api._transcription
+    controls.session_root = tmp_path / "sessions"
+    session = controls.session
+    assert api.transcription("set_diagnostic_mode", {"enabled": True})[
+        "diagnostic_mode"
+    ]
     assert api.transcription("start", CONFIG)["ok"]
     assert entered.wait(5)
+    assert api.desktop()["diagnostic_mode"]
+    assert api.transcription("set_diagnostic_mode", {"enabled": False}).get("error")
     assert api.transcription("cancel")["ok"]
     assert api.transcription("status")["state"] == "cancelling"
     assert api.transcription("start", CONFIG).get("error")
@@ -157,6 +181,7 @@ def test_cancel_during_inference_discards_pending_and_releases(tmp_path, monkeyp
     assert not session.source.alive
     assert engine.closed
     assert api.transcription("status")["state"] == "cancelled"
+    assert not api.desktop()["diagnostic_mode"]
     assert api.transcription("copy")["text"] == ""
     api._close()
 
@@ -174,29 +199,34 @@ def test_long_sessions_bound_result_storage_and_polling():
     assert status["minimum"] == 10006 and status["segments"] == []
 
 
-def test_recording_normal_start_and_disabled(tmp_path, monkeypatch):
-    from pymic.session.diagnostics import load_session
+def test_diagnostic_mode_records_one_transcription(tmp_path, monkeypatch):
+    from pymic.session.diagnostics import events, load_session
 
     api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
     controls = api._transcription
     controls.session_root = tmp_path / "sessions"
-    assert api.transcription("start", dict(CONFIG, record_session=True, detailed=True))[
-        "ok"
+    assert api.transcription("set_diagnostic_mode", {"enabled": True})[
+        "diagnostic_mode"
     ]
+    assert api.transcription("start", CONFIG)["ok"]
     controls.session.thread.join(5)
-    assert load_session(controls.session.diagnostics.path)["state"] == "stopped"
-    assert (controls.session.diagnostics.path / "transcript.json").is_file()
-    assert api.transcription("start", dict(CONFIG, record_session=False))["ok"]
+    path = controls.session.diagnostics.path
+    manifest = load_session(path)
+    assert manifest["state"] == "stopped" and manifest["detailed"]
+    assert manifest["audio"]
+    assert (path / "transcript.json").is_file()
+    assert (path / "session.log").is_file()
+    assert any(event["kind"] == "result" for event in events(path))
+    assert not api.transcription("status")["diagnostic_mode"]
+    assert api.transcription("start", CONFIG)["ok"]
     controls.session.thread.join(5)
     assert controls.session.diagnostics is None
     assert len(list(controls.session_root.iterdir())) == 1
 
 
-def test_legacy_preferences_default_recording_options(tmp_path):
-    path = tmp_path / "preferences.json"
-    path.write_text(
-        json.dumps(dict(model="small", language="ja", device="cpu")), encoding="utf-8"
-    )
-    controls = TranscriptionControls(path)
-    assert controls.record_session is False
-    assert controls.detailed is True
+def test_diagnostic_mode_cannot_change_during_recording(tmp_path, monkeypatch):
+    api = application(tmp_path, MockTranscriptionEngine(), monkeypatch)
+    assert not api.transcription("status")["diagnostic_mode"]
+    monkeypatch.setattr(api._recorder, "is_recording", lambda: True)
+    assert api.transcription("set_diagnostic_mode", {"enabled": True}).get("error")
+    assert not api.transcription("status")["diagnostic_mode"]

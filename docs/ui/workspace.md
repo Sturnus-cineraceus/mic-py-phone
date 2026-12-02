@@ -14,16 +14,17 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 | --- | --- | --- |
 | 日常操作 | マイクまたは WAV、認識言語、開始、停止、中止、コピー、クリア、SRT/TXT/JSON 保存 | `transcription.js` は `transcription` の configure、choose_wav、start、stop、cancel、copy、clear、export を呼ぶ |
 | 単独録音 | 録音開始、停止、録音状態、経過時間 | `recording.js` が保存ダイアログと録音 API を呼ぶ。desktop の status がトレイやホットキーからの操作も反映し、録音時間は Recorder が単調増加時計で計測する |
+| 診断モード | メイン画面上部、録音ボタンの右側で次の文字起こしの診断記録を有効にする | `recording.js` は transcription の set_diagnostic_mode を呼び、desktop の status で状態を同期する |
 | 日常の状態 | 入力レベル、認識状態、時刻付き結果、欠落、エラー、モデル名、演算デバイス、セッション記録 | `levels.js` が get_levels、`transcription.js` が status の差分を取得。画面に最新200件、コピーと保存に直近10,000件を使う |
 | 文字起こし設定 | モデル、CPU/CUDA、コピーとTXTの時刻 | configure、set_timestamps。入力言語は切り替える頻度を考慮してメインに配置 |
-| 一般設定 | 録音連動、閉じるときの常駐、バイパス、消音、録音、文字起こし、表示切替の各ホットキー | 録音連動は transcription の configure。常駐設定は `desktop.js` から desktop の configure でまとめて保存し、status で登録エラーを表示 |
+| 一般設定 | 閉じるときの常駐、バイパス、消音、録音、文字起こし、表示切替の各ホットキー | `desktop.js` から desktop の configure でまとめて保存し、status で登録エラーを表示 |
 | モデル管理 | 導入状態、取得、進捗、中止、再試行、削除確認、外部モデルと保存先の指定 | transcription の download、cancel_download、delete、choose_external、choose_root。使用モデルが未導入ならメインに管理画面への入口を表示 |
 | 音声オプション | 入出力機器、機器の再取得、バイパス、モニター消音、出力レベル、録音形式と初期保存先 | `devices.js` と `bypass.js` は既存のデバイスとストリームの API を使用。`recording.js` は recording_preferences を使って保存ダイアログの初期値を設定 |
 | 音質の詳細設定 | ゲイン、ゲート、HPF、コンプレッサー、高域抑制の有効化または強さ。音声設定の保存、再読込、初期化 | `controls/` の各モジュールがゲインまたは各処理の setter を使用。`settings.js` が保存、復元、表示更新を担当 |
 | プリセット | 新規保存、適用、更新、改名、複製、削除確認、JSON入出力 | `presets.js` から preset API。デバイス番号と録音設定はプリセットの対象外 |
-| 品質検証 | 詳細診断の有無、保存先、保存済みセッション、200件単位の移動、VAD情報、加工前/DSP後/ASR入力の比較、前後秒数、区間再生と停止、ストリーム統計 | transcription の choose_session_root、open_session、session_page、session_detail、play_session、stop_playback。ストリーム統計の表示は get_audio_diagnostics を使用 |
+| 品質検証 | 保存先、保存済みセッション、200件単位の移動、VAD情報、加工前/DSP後/ASR入力の比較、前後秒数、区間再生と停止、ストリーム統計 | transcription の choose_session_root、open_session、session_page、session_detail、play_session、stop_playback。ストリーム統計の表示は get_audio_diagnostics を使用 |
 | 内部管理 | ゲートの閾値と時定数、HPFの周波数、コンプレッサーの比率やメイクアップ、高域抑制の閾値、VADやWhisperの認識パラメータ | 音声側は既存の強さから具体値に変換。認識側は既存の値を使い、診断セッションに条件を記録 |
-| 自動化と非表示 | 起動時の機器列挙、認識設定の保存と復元、録音連動、動作中の停止ボタン表示 | `script.js` は画面の切替と操作の接続を担当。バイパスで動作しないNRはUIに表示しない |
+| 自動化と非表示 | 起動時の機器列挙、認識設定の保存と復元、動作中の停止ボタン表示 | `script.js` は画面の切替と操作の接続を担当。バイパスで動作しないNRはUIに表示しない |
 
 単独録音の開始と停止はメイン画面で操作する。
 設定を表示している間は画面下部に録音状態を表示する。
@@ -37,9 +38,9 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 音質の試聴中は保存済みの設定へ戻せるよう、保存と再読込を明示操作として残した。
 
 認識モデル、言語、演算デバイス、モデル保存先、外部モデル、セッション保存先は既存の `transcription.json` を使用する。
-録音連動、詳細診断、時刻付きテキストの3項目を追加し、旧ファイルに項目がなければ順に無効、有効、無効として読み込む。
+時刻付きテキストの有無も `transcription.json` に保存する。
 WAV のパスと入力ソースは起動中だけ保持する。
-録音連動はホットキーからの開始にも適用する。
+診断モードは起動中だけ保持し、ホットキーから開始した文字起こしにも適用する。
 
 ## ボイスチェンジャー
 

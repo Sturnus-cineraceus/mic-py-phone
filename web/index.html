@@ -18,6 +18,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <button id="transcriptViewButton" hidden>文字起こしに戻る</button>
   </header>
   <main id="transcriptView">
+    <div class="recording-controls" role="group" aria-label="録音と診断">
+      <button id="recordButton" type="button" disabled>録音開始</button>
+      <span id="recordStatus" role="status">接続中</span>
+      <span id="recordElapsed" role="timer" aria-label="録音経過時間">00:00:00</span>
+      <label class="diagnostic-mode" title="次の文字起こしの音声、認識結果、詳細ログを保存します。文字起こしの終了後にOFFに戻ります。">
+        <input id="diagnosticMode" type="checkbox" disabled> 診断モード
+      </label>
+    </div>
     <fieldset id="asrConfiguration" class="inputs" disabled>
       <label>入力ソース<select id="asrSource"><option value="mic">マイク</option><option value="wav">WAV</option></select></label>
       <label>認識言語<select id="asrLanguage">
@@ -31,11 +39,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <button id="voiceQuick" aria-pressed="false" disabled>ボイスチェンジャー OFF</button>
       <span id="asrStatus" role="status">接続中</span>
       <div class="level">入力レベル<div class="track"><div id="inputLevelBar"></div></div></div>
-    </div>
-    <div class="recording-controls" role="group" aria-label="録音">
-      <button id="recordButton" type="button" disabled>録音開始</button>
-      <span id="recordStatus" role="status">接続中</span>
-      <span id="recordElapsed" role="timer" aria-label="録音経過時間">00:00:00</span>
     </div>
     <div id="modelGuide" hidden><span id="guideText"></span> <button id="manageModels">モデル管理</button></div>
     <div class="result-title"><h1>認識結果</h1><span id="asrNotice" role="status" hidden></span></div>
@@ -86,7 +89,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
           </details></fieldset></form><p id="obsStatus" role="status"></p>
       </section>
       <section id="desktopView" hidden><h1>一般</h1>
-        <label><input id="asrRecordSession" type="checkbox"> 文字起こしと録音を連動</label>
         <p id="desktopError" class="runtime-error" role="status" hidden></p>
       <form id="desktopForm">
         <fieldset id="desktopFields" disabled>
@@ -170,7 +172,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
       </details>
       </section>
       <section id="diagnosticsView" hidden><h1>診断</h1>
-        <label><input id="asrDetailed" type="checkbox" checked> 録音連動時に詳細診断を記録</label>
         <div class="asr-row"><button id="asrSessionRoot">セッション保存先</button><span id="asrRecordingPath"></span></div>
         <details id="asrSessionViewer">
         <summary>保存済みセッション</summary>

@@ -774,18 +774,22 @@ class Api:
             with self._transcription.lock:
                 if not controller.check_stream():
                     self.stop_bypass()
-        with self._record_lock:
+        with self._transcription.lock, self._record_lock:
             if self._recorder.is_recording():
                 self._recorder.check_stream()
             record_state = self._recorder.status()
             record_state["recording"] = self._recorder.is_recording()
+            transcribing = session.active
             if include_record_elapsed:
                 record_state["record_elapsed_seconds"] = (
                     self._recorder.elapsed_seconds()
                 )
+                record_state["diagnostic_mode"] = self._transcription.diagnostic_mode(
+                    transcribing
+                )
         return dict(
             running=self.is_running()["running"],
-            transcribing=session.active,
+            transcribing=transcribing,
             muted=controller.muted,
             asr_error=session.error,
             stream_error=controller.error,

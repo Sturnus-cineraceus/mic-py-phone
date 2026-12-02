@@ -36,7 +36,9 @@ main { flex:1; min-height:0; min-width:0 }
 .track { width:74px; height:6px; background:#dae3df; overflow:hidden }
 .track div { height:100%; width:0; background:#25876e }
 #asrStatus { font-size:12px }
-.recording-controls { padding:7px 0; border-bottom:1px solid #ccd7d2; flex-wrap:wrap }
+.recording-controls { padding:0 0 14px }
+.diagnostic-mode { margin-left:auto; display:inline-flex; align-items:center; gap:4px; color:#526760; font-size:12px; white-space:nowrap }
+.diagnostic-mode input { margin:0; accent-color:#526760 }
 #recordButton.recording { background:#9b382f; border-color:#9b382f; color:white }
 #recordButton.recording:hover:enabled { background:#7e2d26 }
 #recordButton.recording:disabled { opacity:.75 }

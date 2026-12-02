@@ -153,15 +153,13 @@
         control('Source').value = data.source;
         updateSourceFields();
       }
-      control('RecordSession').checked = !!data.record_session;
-      control('Detailed').checked = data.detailed !== false;
       control('Timestamps').checked = !!data.timestamps;
       control('Model').value = data.model;
       control('Language').value = data.language;
       control('Device').value = data.device;
       control('Configuration').disabled = data.active;
       byId('micSettings').disabled = data.active;
-      for (const id of ['RecordSession', 'Detailed', 'SessionRoot', 'OpenSession']) control(id).disabled = data.active;
+      for (const id of ['SessionRoot', 'OpenSession']) control(id).disabled = data.active;
       control('RecordingPath').textContent = data.recording_path || data.session_root || '';
       const modelReady = data.model === 'external' ? !!data.external : data.models.some(m => m.id === data.model && m.ready);
       const guide = !data.dependency ? '文字起こしには faster-whisper が必要です。'
@@ -221,7 +219,6 @@
   const settings = () => ({
     source: control('Source').value, model: control('Model').value,
     language: control('Language').value, device: control('Device').value,
-    record_session: control('RecordSession').checked, detailed: control('Detailed').checked,
   });
   function updateSourceFields() {
     control('WavRow').hidden = control('Source').value !== 'wav';
@@ -243,7 +240,7 @@
     });
     pendingSettings.then(update);
   }
-  for (const name of ['Source', 'Model', 'Language', 'Device', 'RecordSession', 'Detailed']) {
+  for (const name of ['Source', 'Model', 'Language', 'Device']) {
     control(name).addEventListener('change', () => savePreference('configure', settings()));
   }
   control('Timestamps').addEventListener('change', () => savePreference('set_timestamps', {timestamps: control('Timestamps').checked}));

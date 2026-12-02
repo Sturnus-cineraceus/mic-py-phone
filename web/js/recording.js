@@ -8,17 +8,21 @@
   const button = byId('recordButton');
   const status = byId('recordStatus');
   const elapsed = byId('recordElapsed');
+  const diagnostic = byId('diagnosticMode');
   const preferences = byId('recordSettings');
   const format = byId('recordFormat');
   const api = () => window.pywebview.api;
   let state = null;
   let pending = false;
+  let diagnosticPending = false;
   let version = 0;
 
   function render() {
     if (!state) return;
     const {recording, converting, record_elapsed_seconds} = state;
-    button.disabled = pending || converting;
+    button.disabled = pending || converting || diagnosticPending;
+    if (!diagnosticPending) diagnostic.checked = !!state.diagnostic_mode;
+    diagnostic.disabled = pending || diagnosticPending || recording || converting || !!state.transcribing;
     const label = recording ? '録音停止' : '録音開始';
     if (button.textContent !== label) button.textContent = label;
     button.classList.toggle('recording', recording);
@@ -50,6 +54,7 @@
       }
       if (!response?.ok) throw Error(response?.error || '不明なエラー');
       state = {
+        ...state,
         recording: !stopping,
         converting: !!response.converting,
         record_elapsed_seconds: response.record_elapsed_seconds ?? 0,
@@ -61,6 +66,24 @@
       window.showToast?.(action + 'に失敗しました: ' + error.message, 'error');
     } finally {
       pending = false;
+      version++;
+      render();
+    }
+  });
+
+  diagnostic.addEventListener('change', async () => {
+    const enabled = diagnostic.checked;
+    diagnosticPending = true;
+    version++;
+    render();
+    try {
+      const response = await api().transcription('set_diagnostic_mode', {enabled});
+      if (response.error) throw Error(response.error);
+      state.diagnostic_mode = response.diagnostic_mode;
+    } catch (error) {
+      window.showToast?.(error.message, 'error');
+    } finally {
+      diagnosticPending = false;
       version++;
       render();
     }
@@ -92,7 +115,7 @@
   window.recording = {
     version: () => version,
     update(data, requestedVersion) {
-      if (pending || requestedVersion !== version) return;
+      if (pending || diagnosticPending || requestedVersion !== version) return;
       state = data;
       render();
     },
