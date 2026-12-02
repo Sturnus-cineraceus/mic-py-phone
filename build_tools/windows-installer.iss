@@ -138,8 +138,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not (HasVCRuntimeFile('msvcp140.dll') and HasVCRuntimeFile('vcruntime140.dll') and
-    HasVCRuntimeFile('vcruntime140_1.dll')) then
+  if not (HasVCRuntimeFile('msvcp140.dll') and HasVCRuntimeFile('msvcp140_1.dll') and
+    HasVCRuntimeFile('vcruntime140.dll') and HasVCRuntimeFile('vcruntime140_1.dll')) then
     Result := GuideRuntime('VCRuntime', VCRuntimePage)
   else if not (HasWebViewRuntime(HKLM32) or HasWebViewRuntime(HKCU)) then
     Result := GuideRuntime('WebViewRuntime', WebViewRuntimePage)

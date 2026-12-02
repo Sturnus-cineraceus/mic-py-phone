@@ -47,6 +47,8 @@ Windows の「インストールされているアプリ」からアンインス
 
 アプリは GPL-3.0-or-later を適用する。
 MSVC、Intel OpenMP、WebView2 Evergreen Runtime、CUDA 用ランタイムはそれぞれの公式配布元から利用者の端末に導入する。
+セットアップは VC++ の `msvcp140.dll`、`msvcp140_1.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` を確認する。
+UCRT は Windows の標準機能を利用する。
 NumPy の公式 wheel が参照する MSVC DLL のファイル名は、ビルド時に wheel の RECORD から取得する。
 セットアップは導入済みの `msvcp140.dll` を端末内でコピーする。 [Microsoft の再配布条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [GNU の Visual C++ ランタイムに関する説明](https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL)
 
