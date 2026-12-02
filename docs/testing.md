@@ -1,6 +1,6 @@
 # テストと検証
 
-Windows では README の仮想環境に開発依存を導入し、`.\build_tools\check.ps1` を実行する。Ruff と pytest を実行する。`-Browser` は Chromium を用いたモック API の画面テストを追加する。`-Build` は検査後に配布物をビルドする。通常の自動テストは物理デバイスや実モデルの代替にはならない。
+Windows では [開発者ガイド](developer-guide.md#開発環境と起動) の仮想環境に開発依存を導入し、`.\build_tools\check.ps1` を実行する。Ruff と pytest を実行する。`-Browser` は Chromium を用いたモック API の画面テストを追加する。`-Build` は検査後に配布物をビルドする。通常の自動テストは物理デバイスや実モデルの代替にはならない。
 
 実機確認では、対象の配布物を別ディレクトリで起動し、モデルの明示的な導入、WAV とマイクの認識、入出力と録音、デバイス再取得、トレイとホットキーを変更範囲に応じて確認する。OBS の確認は [接続手順](obs.md)、音声セッションの再実行と品質評価は [診断](transcription-diagnostics.md) を参照する。実施条件、未実施項目と結果を区別する。
 
@@ -53,4 +53,4 @@ Python との接続は標準ライブラリの ctypes を使う。
 Windows DLL は MSVC の動的ランタイム（MSVCP140、VCRUNTIME140、VCRUNTIME140_1、Universal CRT）を利用する。
 公開向けの起動試験は、利用者向け手順で VC++ ランタイムと Intel OpenMP を導入した状態で行う。
 既存のクリーンな Windows x64 が利用できる場合は、Python と Visual Studio を導入していない状態で試す。
-開発機の確認では、その環境で動作した範囲を記録する。 [公開向けの起動手順](windows-release.md#利用者向けの起動手順)
+開発機の確認では、その環境で動作した範囲を記録する。 [公開向けの起動手順](user-guide.md#インストール)
