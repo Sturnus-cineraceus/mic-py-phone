@@ -1,5 +1,6 @@
 altgraph==0.17.5
 appdirs==1.4.4
+av==19.0.2
 bottle==0.13.5
 cffi==2.1.1
 clr_loader==0.2.10; python_version < "3.14"

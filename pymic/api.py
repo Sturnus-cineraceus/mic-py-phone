@@ -66,7 +66,7 @@ class Api:
         self.last_output_rms = 0.0
         # sink manager (extracted to reduce Api size)
         self._sink_mgr = SinkManager()
-        # recorder helper handles WAV writing and ffmpeg conversion
+        # recorder helper handles WAV writing and MP3 conversion
         self._recorder = Recorder(self._sink_mgr)
         # volume as linear multiplier (1.0 = unchanged)
         self.volume = 1.0

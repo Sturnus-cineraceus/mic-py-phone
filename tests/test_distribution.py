@@ -11,6 +11,7 @@ from build_dist import (
     collect_notices,
     collect_pyav_notices,
     collect_webview2_notices,
+    keep_release_file,
 )
 from pymic.about import package_notice_files
 
@@ -21,12 +22,13 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "licenses/Stretch-LICENSE.txt",
         "licenses/Linear-LICENSE.txt",
         "web/js/voice.js",
-        "_internal/ffmpeg.exe",
         "web/index.html",
         "web/subtitle/subtitle.html",
         "web/subtitle/subtitle.css",
         "web/subtitle/subtitle.js",
-        "licenses/FFmpeg-LICENSE.txt",
+        "_internal/av.libs/avcodec-test.dll",
+        "_internal/licenses/av-native/SOURCES.txt",
+        "_internal/licenses/av-native/DLL-SHA256.txt",
         "licenses/live-subtitle-generator-LICENSE.txt",
         "licenses/THIRD-PARTY.txt",
         "licenses/Python-LICENSE.txt",
@@ -57,19 +59,8 @@ def test_packaging_audits_both_model_types_and_required_runtime():
     audit_names([*asr_files, silero], asr=True)
     with pytest.raises(RuntimeError, match="WebView2 SDK notice"):
         audit_names([*files, "webview/lib/Microsoft.Web.WebView2.Core.dll"], asr=False)
-    dll = "_internal/av.libs/avcodec-test.dll"
     with pytest.raises(RuntimeError, match="PyAV notice"):
-        audit_names([*asr_files, silero, dll], asr=True)
-    audit_names(
-        [
-            *asr_files,
-            silero,
-            dll,
-            "_internal/licenses/av-native/SOURCES.txt",
-            "_internal/licenses/av-native/DLL-SHA256.txt",
-        ],
-        asr=True,
-    )
+        audit_names([f for f in files if not f.endswith("SOURCES.txt")], asr=False)
     with pytest.raises(RuntimeError, match="ONNX Runtime notice"):
         audit_names([*asr_files[:-1], silero], asr=True)
     for forbidden in (
@@ -78,10 +69,29 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         silero,
         "inputs/user.wav",
         "inputs/user.mp3",
+        "_internal/ffmpeg.exe",
         "licenses/av/licenses/__pycache__/AUTHORS.cpython-314.pyc",
     ):
         with pytest.raises(RuntimeError, match=forbidden.lower()):
             audit_names([*files, forbidden], asr=False)
+
+    release_files = [
+        *files,
+        "_internal/_sounddevice_data/portaudio-binaries/libportaudio64bit.dll",
+        "_internal/licenses/portaudio/LICENSE.txt",
+        "_internal/licenses/portaudio/SOURCES.txt",
+        "_internal/licenses/portaudio/DLL-SHA256.txt",
+    ]
+    audit_names(release_files, asr=False, distribution=True)
+    for excluded in (
+        "libportaudio64bit-asio.dll",
+        "libportaudio.dylib",
+        "cudnn64_9.dll",
+    ):
+        assert not keep_release_file((excluded, "", "DATA"))
+        with pytest.raises(RuntimeError, match=excluded):
+            audit_names([*release_files, excluded], asr=False, distribution=True)
+    assert keep_release_file(("folder\\libportaudio64bit.dll", "", "BINARY"))
 
 
 def test_notices_use_analyzed_files_and_skip_metadata_only_packages(
@@ -114,13 +124,11 @@ def test_notices_use_analyzed_files_and_skip_metadata_only_packages(
     )
     assert [package.metadata["Name"] for package in selected] == ["selected"]
 
-    ffmpeg = tmp_path / "FFmpeg-LICENSE.txt"
-    ffmpeg.write_text("FFmpeg notice", encoding="utf-8")
     python = tmp_path / "Python-LICENSE.txt"
     python.write_text("Python notice", encoding="utf-8")
     monkeypatch.setattr("build_dist.python_notice", lambda: python)
     output = tmp_path / "licenses"
-    collect_notices(output, ffmpeg, "Test release", selected)
+    collect_notices(output, selected)
     index = (output / "THIRD-PARTY.txt").read_text(encoding="utf-8")
     assert "selected 1.0 — MIT" in index
     assert "metadata_only" not in index and "unused" not in index

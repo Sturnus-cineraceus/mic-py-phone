@@ -3,9 +3,6 @@
 
 import logging
 import os
-import shutil
-import subprocess
-import sys
 import threading
 import uuid
 import wave
@@ -15,22 +12,30 @@ from time import monotonic
 import numpy as np
 
 from .audio import device as audio_device
-from .paths import application_directory
 
 
-def ffmpeg_executable():
-    exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+def encode_mp3(source, destination):
+    import av
+    from av.codec.context import Flags
 
-    bundled = getattr(sys, "_MEIPASS", None)
-    directories = [application_directory()]
-    if bundled:
-        directories.insert(0, Path(bundled))
-    else:
-        directories.append(application_directory() / "build" / "ffmpeg" / "bin")
-    for directory in directories:
-        if (directory / exe).is_file():
-            return str(directory / exe)
-    return shutil.which(exe) or exe
+    with av.open(source) as wav, av.open(destination, mode="w", format="mp3") as mp3:
+        audio = wav.streams.audio[0]
+        codec = av.Codec("libmp3lame", "w")
+        rate = min(codec.audio_rates, key=lambda candidate: abs(candidate - audio.rate))
+        layout = "mono" if audio.channels == 1 else "stereo"
+        stream = mp3.add_stream("libmp3lame", rate=rate)
+        stream.layout = layout
+        stream.codec_context.format = "fltp"
+        stream.codec_context.flags |= Flags.qscale
+        # FFmpeg represents the LAME VBR quality scale in units of FF_QP2LAMBDA.
+        stream.codec_context.options = {"global_quality": str(2 * 118)}
+        resampler = av.AudioResampler(format="fltp", layout=layout, rate=rate)
+        for frame in wav.decode(audio):
+            for converted in resampler.resample(frame):
+                mp3.mux(stream.encode(converted))
+        for converted in resampler.resample(None):
+            mp3.mux(stream.encode(converted))
+        mp3.mux(stream.encode(None))
 
 
 class RecorderSink:
@@ -87,29 +92,7 @@ class RecorderSink:
             def _convert_and_cleanup(tmp_path, out_path):
                 temporary_output = f"{tmp_path}.mp3"
                 try:
-                    cmd = [
-                        ffmpeg_executable(),
-                        "-nostdin",
-                        "-y",
-                        "-i",
-                        tmp_path,
-                        "-codec:a",
-                        "libmp3lame",
-                        "-qscale:a",
-                        "2",
-                        temporary_output,
-                    ]
-                    proc = subprocess.run(
-                        cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.PIPE,
-                        timeout=600,
-                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                    )
-                    if proc.returncode != 0:
-                        raise RuntimeError(
-                            proc.stderr.decode(errors="replace").strip()[-300:]
-                        )
+                    encode_mp3(tmp_path, temporary_output)
                     if not os.path.getsize(temporary_output):
                         raise RuntimeError("出力ファイルが空です")
                     os.replace(temporary_output, out_path)

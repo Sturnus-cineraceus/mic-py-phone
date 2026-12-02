@@ -24,9 +24,6 @@ from pymic.about import (
 )
 from pymic.version import read_version, SEMVER
 
-from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
-
-
 ROOT = Path(__file__).resolve().parent
 UPSTREAM_LICENSES = ROOT / "build_tools" / "licenses"
 BUILD_ONLY_MODULES = ("pytest", "_pytest", "wheel", "numpy._core._multiarray_tests")
@@ -36,6 +33,13 @@ WEBVIEW2_DLLS = {
     "microsoft.web.webview2.winforms.dll",
     "webview2loader.dll",
 }
+
+
+def keep_release_file(entry):
+    name = PurePosixPath(entry[0].replace("\\", "/").lower()).name
+    if name.startswith("libportaudio"):
+        return name == "libportaudio64bit.dll"
+    return not (name.startswith("cudnn") and name.endswith(".dll"))
 
 
 def bundled_distributions(entries):
@@ -106,27 +110,37 @@ def collect_webview2_notices(destination, binaries):
     )
 
 
-def collect_notices(destination, ffmpeg, release, packages, binaries=()):
+def collect_portaudio_notices(destination, binaries):
+    dlls = {
+        "libportaudio64bit.dll": source
+        for name, source, _ in binaries
+        if PurePosixPath(name.replace("\\", "/").lower()).name
+        == "libportaudio64bit.dll"
+    }
+    return copy_verified_notices(
+        destination / "portaudio",
+        UPSTREAM_LICENSES / "portaudio" / "19.7.0",
+        dlls,
+        "PortAudio",
+    )
+
+
+def collect_notices(destination, packages, binaries=()):
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", destination / APP_LICENSE_FILE)
-    shutil.copy2(ffmpeg, destination / ffmpeg.name)
     shutil.copy2(python_notice(), destination / "Python-LICENSE.txt")
     for name, source in native_notices(ROOT).items():
         shutil.copy2(source, destination / name)
     rows = [
         f"Python {sys.version.split()[0]} — Python Software Foundation License",
         "Signalsmith Stretch 1.3.2 and Signalsmith Linear 0.6.6: MIT; see accompanying licenses.",
-        f"FFmpeg: {release}",
-        f"Archive: {URL}",
-        f"Archive SHA-256: {SHA256}",
-        "Build and source references: https://www.gyan.dev/ffmpeg/builds/",
-        "FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/74e4393595",
-        "FFmpeg license and redistribution terms: https://ffmpeg.org/legal.html",
     ]
     if collect_pyav_notices(destination, binaries):
-        rows.append(f"PyAV's separate FFmpeg and native libraries: {PYAV_NOTICE_INDEX}")
+        rows.append(f"PyAV's FFmpeg and native libraries: {PYAV_NOTICE_INDEX}")
     if collect_webview2_notices(destination, binaries):
         rows.append("WebView2 SDK: see webview2-sdk/SOURCES.txt")
+    if collect_portaudio_notices(destination, binaries):
+        rows.append("PortAudio: see portaudio/SOURCES.txt")
     rows += [
         "",
         "Python distributions and license identifiers (see accompanying notices):",
@@ -148,7 +162,7 @@ def collect_notices(destination, ffmpeg, release, packages, binaries=()):
     )
 
 
-def audit_names(names, asr):
+def audit_names(names, asr, distribution=False):
     paths = [PurePosixPath(str(name).replace("\\", "/").lower()) for name in names]
     silero_asset = PurePosixPath("faster_whisper/assets/silero_vad_v6.onnx")
     silero_paths = {silero_asset, PurePosixPath("_internal") / silero_asset}
@@ -168,7 +182,7 @@ def audit_names(names, asr):
             "recordings",
             "sessions",
         }
-        or path.name == "model.bin"
+        or path.name in {"model.bin", "ffmpeg.exe"}
         or (
             path.parts[-3:-1] == ("numpy", "_core")
             and path.name.startswith("_multiarray_tests.")
@@ -197,9 +211,7 @@ def audit_names(names, asr):
         "stretch-license.txt",
         "linear-license.txt",
         "voice.js",
-        "ffmpeg.exe",
         "index.html",
-        "ffmpeg-license.txt",
         APP_LICENSE_FILE.lower(),
         THIRD_PARTY_INDEX.lower(),
         "python-license.txt",
@@ -224,11 +236,31 @@ def audit_names(names, asr):
                 path.parts[-3:] == ("licenses", "onnxruntime", notice) for path in paths
             ):
                 missing.add(f"ONNX Runtime notice: {notice}")
-    if any(path.parent.name == "av.libs" and path.suffix == ".dll" for path in paths):
-        for notice in (PYAV_NOTICE_INDEX.lower(), "av-native/dll-sha256.txt"):
-            relative = PurePosixPath("licenses", notice)
-            if not any(path.parts[-3:] == relative.parts for path in paths):
-                missing.add(f"PyAV notice: {notice}")
+    if not any(
+        path.parent.name == "av.libs" and path.suffix == ".dll" for path in paths
+    ):
+        missing.add("PyAV shared DLLs for MP3 recording")
+    if distribution:
+        portaudio = {
+            path.name for path in paths if path.name.startswith("libportaudio")
+        }
+        if "libportaudio64bit.dll" not in portaudio:
+            missing.add("Windows x64 PortAudio")
+        for notice in ("license.txt", "sources.txt", "dll-sha256.txt"):
+            if not any(
+                path.parts[-3:] == ("licenses", "portaudio", notice) for path in paths
+            ):
+                missing.add(f"PortAudio notice: {notice}")
+        forbidden.extend(sorted(portaudio - {"libportaudio64bit.dll"}))
+        forbidden.extend(
+            str(path)
+            for path in paths
+            if path.name.startswith("cudnn") and path.suffix == ".dll"
+        )
+    for notice in (PYAV_NOTICE_INDEX.lower(), "av-native/dll-sha256.txt"):
+        relative = PurePosixPath("licenses", notice)
+        if not any(path.parts[-3:] == relative.parts for path in paths):
+            missing.add(f"PyAV notice: {notice}")
     if any(path.name in WEBVIEW2_DLLS for path in paths):
         for notice in ("license.txt", "notice.txt", "sources.txt"):
             if not any(
@@ -273,7 +305,7 @@ def windows_version_resource(version, filename):
     return f"""VSVersionInfo(ffi=FixedFileInfo(filevers={numbers!r}, prodvers={numbers!r}, mask=0x3f, flags=0, OS=0x40004, fileType=0x1, subtype=0, date=(0, 0)), kids=[StringFileInfo([StringTable('040904B0', [{entries}])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])"""
 
 
-def build(mode, binary, ffmpeg, release, asr):
+def build(mode, asr, distribution=False):
     from PyInstaller.archive.readers import CArchiveReader
 
     name = "LiveSubtitleGenerator"
@@ -300,14 +332,13 @@ def build(mode, binary, ffmpeg, release, asr):
             str(ROOT / "build_tools/LiveSubtitleGenerator.spec"),
             "--",
             mode,
-            str(binary),
-            str(ffmpeg),
-            release,
             str(resource),
             staging,
         ]
         if asr:
             command.append("--asr")
+        if distribution:
+            command.append("--distribution")
         subprocess.run(command, cwd=ROOT, env=env, check=True)
     folder = dist / name
     exe = (folder if mode == "onedir" else dist) / f"{name}.exe"
@@ -328,7 +359,7 @@ def build(mode, binary, ffmpeg, release, asr):
         names += [
             path.relative_to(folder) for path in folder.rglob("*") if path.is_file()
         ]
-    audit_names(names, asr)
+    audit_names(names, asr, distribution)
     print(f"Audited {len(names)} entries: {exe}", flush=True)
     return folder if mode == "onedir" else exe
 
@@ -336,7 +367,6 @@ def build(mode, binary, ffmpeg, release, asr):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("onedir", "onefile", "both"), default="both")
-    parser.add_argument("--ffmpeg-archive", type=Path)
     parser.add_argument("--without-asr", action="store_true")
     parser.add_argument(
         "--distribution",
@@ -355,17 +385,18 @@ def main():
             "Versioned Windows x64 distributions require an x64 Python environment"
         )
     asr = not args.without_asr
+    try:
+        metadata.version("av")
+    except metadata.PackageNotFoundError:
+        parser.error("Install requirements.txt to include PyAV for MP3 recording")
     if asr:
         try:
             metadata.version("faster-whisper")
         except metadata.PackageNotFoundError:
             parser.error("Install requirements-asr.txt or use --without-asr")
     subprocess.run([str(ROOT / "build_tools/build_voice.cmd")], check=True)
-    binary, ffmpeg, release = prepare_ffmpeg(
-        ROOT / "build" / "ffmpeg", args.ffmpeg_archive
-    )
     for mode in ("onedir", "onefile") if args.mode == "both" else (args.mode,):
-        artifact = build(mode, binary, ffmpeg, release, asr)
+        artifact = build(mode, asr, args.distribution)
         if args.distribution:
             destination = ROOT / "dist" / distribution_name(version, mode)
             if mode == "onedir":

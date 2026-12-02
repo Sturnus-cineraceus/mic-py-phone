@@ -115,10 +115,6 @@ def source_third_party(root):
     if (root / "build" / "voice" / "pymic_voice.dll").is_file():
         rows.append("Signalsmith Stretch and Signalsmith Linear — MIT")
         files.update(native_notices(root))
-    ffmpeg = root / "build" / "ffmpeg" / "FFmpeg-LICENSE.txt"
-    if ffmpeg.is_file() and (ffmpeg.parent / "bin" / "ffmpeg.exe").is_file():
-        rows.append("FFmpeg — see accompanying license")
-        files[ffmpeg.name] = ffmpeg
     for name in SOURCE_PACKAGES:
         try:
             package = metadata.distribution(name)

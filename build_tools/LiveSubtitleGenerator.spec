@@ -10,17 +10,20 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 root = Path(SPECPATH).resolve().parent
 sys.path.insert(0, str(root))
-from build_dist import BUILD_ONLY_MODULES, bundled_distributions, collect_notices
+from build_dist import (
+    BUILD_ONLY_MODULES,
+    bundled_distributions,
+    collect_notices,
+    keep_release_file,
+)
 from pymic.version import make_build_info, read_version
 
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=("onedir", "onefile"))
-parser.add_argument("ffmpeg_binary")
-parser.add_argument("ffmpeg_license", type=Path)
-parser.add_argument("ffmpeg_release")
 parser.add_argument("version_resource")
 parser.add_argument("staging", type=Path)
 parser.add_argument("--asr", action="store_true")
+parser.add_argument("--distribution", action="store_true")
 args = parser.parse_args()
 
 datas = [
@@ -31,7 +34,7 @@ datas = [
         ("CHANGELOG.md", "."),
     )
 ]
-binaries = [(args.ffmpeg_binary, "."), (str(root / "build/voice/pymic_voice.dll"), ".")]
+binaries = [(str(root / "build/voice/pymic_voice.dll"), ".")]
 excludes = [*BUILD_ONLY_MODULES, "matplotlib", "hf_xet"]
 if args.asr:
     datas += collect_data_files("faster_whisper")
@@ -44,12 +47,20 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hookspath=[str(root / "build_tools/pyinstaller_hooks")],
+    runtime_hooks=(
+        [str(root / "build_tools/pyinstaller_hooks/rthook_portaudio_x64.py")]
+        if args.distribution else []
+    ),
     excludes=excludes,
 )
 
+if args.distribution:
+    a.binaries = list(filter(keep_release_file, a.binaries))
+    a.datas = list(filter(keep_release_file, a.datas))
+
 packages = bundled_distributions([*a.pure, *a.binaries, *a.datas, *a.scripts])
 notices = args.staging / "licenses"
-collect_notices(notices, args.ffmpeg_license, args.ffmpeg_release, packages, a.binaries)
+collect_notices(notices, packages, a.binaries)
 info = args.staging / "build-info.json"
 versions = {package.metadata["Name"]: package.version for package in packages}
 info.write_text(

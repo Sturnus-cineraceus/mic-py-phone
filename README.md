@@ -69,9 +69,7 @@ python -m venv .venv
 .\.venv\Scripts\python build_dist.py --mode both
 ```
 
-ビルドには FFmpeg の ZIP を取得するインターネット接続が必要です。
-取得済みの ZIP を使う場合は、最後のコマンドに `--ffmpeg-archive C:\path\to\ffmpeg.zip` を追加します。
-保存済みの `build/ffmpeg/release-essentials.zip` がある場合も再利用されます。
+録音の MP3 変換は PyAV に含まれる FFmpeg の LAME エンコーダーを使用します。
 
 追加の検査は `.\build_tools\check.ps1` で実行でき、Ruff と pytest を実行します。
 `-Browser` を付けると Chromium を `build/playwright/` に導入し、モック API を使う Playwright テストも実行します。
@@ -86,8 +84,7 @@ python -m venv .venv
 配布版では起動した EXE の隣に設定、ログ、導入済みモデルを保存します。
 ワンフォルダー版を移動するときは、付属する `_internal/` も一緒に移動します。
 
-ビルドは FFmpeg 9.1 Essentials の固定リビジョンを入手し、ZIP の SHA-256 を照合します。
-事前に取得した同じ ZIP は `--ffmpeg-archive PATH` で指定できます。
+`--distribution` で公開向けの Windows x64 ZIP と EXE を生成します。公開向けの構成は標準版の x64 PortAudio を収録し、GPU 認識に必要な CUDA ライブラリは利用環境から読み込みます。
 生成後に必須資材の有無と、録音、モデル、設定やテスト用の所定のファイル名を検査します。アーカイブ内の文字列と依存パッケージに付属する開発用ファイルは公開前の検査対象です。
 ライセンス表記は onedir 版の `_internal/licenses/`、onefile 版の実行時展開先の `licenses/` に収録されます。
 onefile 版を配布するときは、受領者が実行せずに参照できるよう [LICENSE](LICENSE) と第三者のライセンス表記も EXE に添付してください。
@@ -168,7 +165,7 @@ python -m pymic
 
 1. 起動画面の「モデル管理」（または「設定 → モデル管理」）から Whisper small をダウンロードします。軽量な base、高精度の large-v3-turbo、導入済みの CTranslate2 モデルフォルダーも選択できます。
 2. 入力にマイクまたは PCM WAV を選びます。WAV の処理にはマイクやスピーカーが不要です。入力マイクは「設定 → 音声オプション」で選択します。
-3. 認識言語を選び、「開始」を押します。初期言語は日本語です。モデルと演算デバイスは「設定 → 文字起こし」で変更できます。NVIDIA GPU を選ぶには対応する CUDA と cuDNN が必要です。 [faster-whisper の GPU 要件](https://github.com/SYSTRAN/faster-whisper#gpu)
+3. 認識言語を選び、「開始」を押します。初期言語は日本語です。モデルと演算デバイスは「設定 → 文字起こし」で変更できます。NVIDIA GPU を使う場合は、CTranslate2 に対応する CUDA を導入します。Windows 配布版での検証条件は公開手順を参照してください。 [Windows バイナリの公開](docs/windows-release.md)
 4. 結果のコピー、または UTF-8 の TXT、SRT、JSON 保存ができます。「停止」を押すと受け付け済みの音声まで処理します。「認識を中止」は未確定の仕事を打ち切ります。
 
 モデルの標準保存先は実行ファイルと同じ階層の `models/` です。

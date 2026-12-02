@@ -12,6 +12,9 @@
 
 ### Changed
 
+- 録音の MP3 変換を同梱の PyAV に統合し、独立した FFmpeg 実行ファイルを配布物から削除。
+- 公開向け Windows x64 配布で PortAudio を標準版の x64 DLL に絞り、GPU 用 cuDNN DLL を配布物から除外。
+
 - Windows 配布物に PyAV のネイティブライブラリと WebView2 SDK の通知を追加し、ビルド時に DLL 一式の SHA-256 を照合する。
 - Windows 配布物からライセンス領域の Python キャッシュと一部のテスト・ビルド用モジュールを除外し、ONNX Runtime、CTranslate2、tokenizers のライセンス文書を追加。
 - 単独録音の開始と停止をメイン画面に移し、録音状態と経過時間を表示。入力マイクと保存ダイアログの初期形式、初期フォルダーは音声オプションで設定。

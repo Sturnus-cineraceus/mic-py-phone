@@ -1,10 +1,13 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-import subprocess
 import time
 import wave
+
+import av
 import numpy as np
+import pytest
+
 from pymic.audio.sinks import SinkManager
 from pymic.recording import Recorder, RecorderSink
 
@@ -40,10 +43,10 @@ def test_start_failure_is_reported_and_cleaned_up(tmp_path, monkeypatch):
 
 
 def test_failed_conversion_keeps_wav(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "pymic.recording.subprocess.run",
-        lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", b"failed"),
-    )
+    def fail(source, destination):
+        raise RuntimeError("conversion failed")
+
+    monkeypatch.setattr("pymic.recording.encode_mp3", fail)
     sink = RecorderSink(str(tmp_path / "x.mp3"))
     sink.consume(np.ones((100, 1), np.float32) * 0.2)
     result = sink.stop()
@@ -52,6 +55,33 @@ def test_failed_conversion_keeps_wav(tmp_path, monkeypatch):
     assert __import__("os").path.exists(result["wav_path"])
     with wave.open(result["wav_path"], "rb") as wav:
         assert wav.getnframes() == 100
+
+
+@pytest.mark.parametrize(
+    ("rate", "channels", "output_rate", "layout"),
+    [
+        (44100, 1, 44100, "mono"),
+        (48000, 2, 48000, "stereo"),
+        (96000, 4, 48000, "stereo"),
+    ],
+)
+def test_mp3_output_preserves_recording(tmp_path, rate, channels, output_rate, layout):
+    path = tmp_path / "recording.mp3"
+    sink = RecorderSink(str(path), rate, channels)
+    signal = 0.2 * np.sin(2 * np.pi * 440 * np.arange(rate // 10) / rate)
+    sink.consume(np.repeat(signal[:, np.newaxis], channels, axis=1))
+
+    assert sink.stop()["converting"]
+    sink._conversion_thread.join(timeout=5)
+    assert not sink._conversion_thread.is_alive()
+    assert sink.conversion_error is None
+    with av.open(path) as mp3:
+        frames = list(mp3.decode(audio=0))
+    assert frames[0].sample_rate == output_rate
+    assert frames[0].layout.name == layout
+    assert sum(frame.samples for frame in frames) == output_rate // 10
+    assert any(np.max(np.abs(frame.to_ndarray())) > 0.05 for frame in frames)
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_wav_output_preserves_frames(tmp_path):

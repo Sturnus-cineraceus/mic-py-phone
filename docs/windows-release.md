@@ -4,7 +4,7 @@ Live Subtitle Generator の Windows x64 版を GitHub Releases で無償配布�
 ローカルでのビルド方法は [README](../README.md)、機能の確認方法は [テストと検証](testing.md) を参照する。
 
 **0.6.0 の一般公開は保留。**
-録音用 FFmpeg の完全な対応ソース、一部 DLL の再配布条件、Python 未導入の Windows での動作確認が残る。
+Intel OpenMP と Microsoft VC/UCRT の同梱条件、OpenSSL の更新、適用ライセンスに応じた対応ソースの確定、Python 未導入の Windows での動作確認が残る。
 初回検査で作業環境の絶対パスが見つかった通知領域のキャッシュは、後続のビルドで除外した。
 
 ## 判定と検査対象
@@ -36,19 +36,26 @@ ZIP の実ファイルと内側の EXE、onefile EXE の CArchive、両方の PY
 両方の Python DLL と OpenSSL の `libcrypto-3.dll`、`libssl-3.dll` は、同じ公式ランタイムのバイト列と一致し、同ランタイムの `ssl.OPENSSL_VERSION` は 3.5.9 を返した。
 両形式の PyAV と WebView2 SDK の DLL 計 28 本も通知に収録した SHA-256 と一致した。 [Python 3.14.10](https://www.python.org/downloads/release/python-31410/) [Windows ランタイムのマニフェスト](https://www.python.org/ftp/python/3.14.10/windows-3.14.10.json)
 
+録音変換を PyAV に統合した後の Windows x64 検証ビルドでは、両形式に共通するデータ・バイナリが 508 件、PYZ が各 2,200 件だった。
+通知 116 件は、両形式の収録内容と閲覧用 ZIP がバイト単位で一致した。
+両形式で WebView2 のウィンドウ、音声デバイス取得、オフラインの通知表示を確認した。
+WAV の文字起こしでは、同じ日本語音声と Whisper small を使い、onedir の CPU と onefile の NVIDIA GPU で期待する語句を確認した。
+実行時の PATH から Python を除いた開発機での検証であり、Python 未導入環境での検証は残る。
+PE のアプリ版は 0.6.0、ビルド情報は `development` である。
+
 ## 配布物の監査
 
 | 項目 | 判定 | 証拠と残作業 |
 | --- | --- | --- |
 | 録音、セッション、ログ、設定、Whisper 重み | 確認済み | 両形式が既存の名前検査を通過した。ZIP と CArchive の名前に該当データは見つからず、モデル形式の例外は faster-whisper の Silero VAD ONNX だった。生成物はバージョン付きの ZIP と EXE を個別に選び、実行時ファイルが置かれる `dist/` 全体の再梱包を避ける。 [名前検査](../build_dist.py) |
-| 個人情報と絶対パス | 対応が必要 | 初回の両形式で通知領域の `AUTHORS.cpython-314.pyc` に作業ツリーの絶対パスが残っていた。後続の両形式で展開対象から `__pycache__` と `.pyc` が除かれたことを確認した。初回にユーザープロファイル形式のパスを検出した SciPy の拡張はインストール済み wheel の内容と一致した。公開候補で上流由来かの照合と、PE の CodeView/PDB 参照、アーカイブコメント、コードオブジェクトの検査を行う。 |
+| 個人情報と絶対パス | 対応が必要 | 最新の検証ビルドでは、両形式で作業ツリー、ユーザーホーム、ビルド用 Python の実パスに一致する文字列が見つからなかった。初回に検出した通知領域のキャッシュも除外済み。上流 SciPy のユーザープロファイル形式のパスが両形式に 40 ファイル、PE の絶対 PDB 参照が onedir に 40 ファイルあり、公開候補で内容と由来を確認する。 |
 | 認証情報 | 未確認 | CArchive、PYZ、標準ライブラリ ZIP を展開し、既知のトークン接頭辞と秘密鍵形式で走査した。FFmpeg では秘密鍵の境界文字列のみが一致し、Pillow では Base64 形式の長い定数内に一致した。SciPy のネイティブ拡張内のトークン様文字列は出典との追加照合が残る。候補値をログや課題に転記せず、汎用の認証情報検査とソース ZIP の検査も行う。 [GitHub Secret Scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning) |
-| 開発用ファイル | 対応が必要 | 初回に検出した `_pytest`、`wheel`、NumPy のテスト用拡張、通知領域の Python キャッシュを後続の梱包から除外した。x64 の標準配布では x86 と ARM64 の補助 DLL の必要性も確認する。 |
+| 開発用ファイル | 対応が必要 | 初回に検出した `_pytest`、`wheel`、NumPy のテスト用拡張、通知領域の Python キャッシュを後続の梱包から除外した。公開用のビルドでは x86、ARM64、macOS、ASIO 版の PortAudio と cuDNN DLL を除外する。 |
 | 必須資材の存在 | 確認済み | Python DLL、`pymic_voice.dll`、MSVC/UCRT、FFmpeg、PyAV、CTranslate2、ONNX Runtime、PortAudio、WebView2 ローダー、Web/OBS 資産、アプリと一部の第三者の通知を両形式で確認した。出荷対象の機能による動的ロードと通知の完全性には別の判定が必要。 [ビルド定義](../build_tools/LiveSubtitleGenerator.spec) |
 | バージョン | 確認済み | `VERSION` と JSON のアプリ版、PE の ProductVersion は 0.6.0、FileVersion は 0.6.0.0。両方とも同じコミットで `git_dirty=false`、`build_type=development`。onefile の PE の OriginalFilename は `LiveSubtitleGenerator.exe`、公開用の外部ファイル名は `-portable.exe`。両形式のアプリ EXE に Authenticode 証明書テーブルはなかった。 |
 | 公開ビルドの識別 | 対応が必要 | `--distribution` はファイル名を付ける。公開候補は `VERSION` に対応する `v<version>` タグを付けたクリーンなコミットから生成し、JSON のコミット、`git_dirty=false` と `build_type=release`、PE、ファイル名、設定画面の版を照合する。 [ビルド情報](../pymic/version.py) |
 | 既知の脆弱性と配布元 | 対応が必要 | 梱包修正後の 0.6.0 の `build-info.json` にある Python パッケージ 41 件を版ごとに PyPI に照会し、該当する公開アドバイザリは返らなかった。公開候補の依存一覧で照会を繰り返し、FFmpeg、OpenSSL、ネイティブ codec、WebView2 の上流アドバイザリも確認する。 [PyPI の脆弱性データ](https://docs.pypi.org/api/json/) [FFmpeg Security](https://ffmpeg.org/security.html) |
-| OpenSSL ランタイム | 確認済み | 初回の OpenSSL 3.0.19 に対し、後続の両形式に CPython 3.14.10 の OpenSSL 3.5.9 を収録した。実際の公開ビルドでも配布物に入った DLL の版と出典を照合する。 [Python 3.14.8 の更新記録](https://www.python.org/downloads/release/python-3148/) [OpenSSL 3.0 のリリースノート](https://www.openssl-library.org/news/openssl-3.0-notes/) |
+| OpenSSL ランタイム | 対応が必要 | 両形式に CPython 3.14.10 公式ランタイムの OpenSSL 3.5.9 を確認した。上流は 2026 年 12 月 1 日にセキュリティ修正版 3.5.10 を公開した。公開前に修正を取り込んだ Windows ランタイムで再ビルドし、対象機能への影響と実収録 DLL の版・出典を確認する。 [OpenSSL の版別アドバイザリ](https://www.openssl-library.org/news/vulnerabilities-3.5/) [リリース履歴](https://www.openssl-library.org/news/timeline/) |
 | デフォルトの待受 | 確認済み | OBS 字幕の HTTP サーバーは `127.0.0.1` に bind し、Host を確認する。クリーン環境でも接続先と意図しない外部通信の有無を観察する。 [OBS サーバー](../pymic/obs.py) |
 
 ## 依存の範囲
@@ -79,50 +86,15 @@ GPLv2-or-later は GPLv3 を選択でき、GPLv2-only は追加許諾などが�
 GPLv3-only の部品を含む結合物の配布には GPLv3 を用い、アプリ自身のソースに対する or-later 許諾は保持する。
 MPL-2.0 はファイル単位の条件と二次ライセンスへの非互換指定の有無を確認する。
 LGPL は対象コンポーネントの版と利用形態に従い、ソース、通知、差し替えまたは再結合に必要な手段を用意する。
-とりわけ pystray 0.19.5 は PYZ 内に入り、フォルダー型の配布でも Python モジュールを単純に上書きできるとは限らないため、LGPLv3 第4条の適用または GPLv3 で配布できる根拠を確定する。 [アプリの許諾](../LICENSE) [GNU のライセンス分類](https://www.gnu.org/licenses/license-list.html) [LGPLv3](https://www.gnu.org/licenses/lgpl-3.0.html)
+pystray 0.19.5 のソースヘッダーは LGPLv3-or-later を指定し、公式タグの Python ソース 13 ファイルは導入済み wheel の内容と一致した。
+pystray は PYZ に入るため、LGPLv3 第4条 d(0) に基づき、該当版のライブラリソースと、利用者が改変した版を導入してアプリを再ビルドできる資材・手順を提供する。
+実際に改変した pystray を使い、通知表示とトレイ機能を確認してから手順を確定する。 [該当版のソース](https://github.com/moses-palmer/pystray/tree/v0.19.5) [LGPLv3 第4条](https://www.gnu.org/licenses/lgpl-3.0.html#section4)
 
-### 録音用 FFmpeg 9.1 Essentials
+### 録音用 FFmpeg
 
-**確認済み。** Gyan の配布 ZIP は [固定ハッシュ](../build_tools/fetch_ffmpeg.py) と一致し、そこから取り出した `ffmpeg.exe` と GPLv3 本文は両成果物の収録物とバイト単位で一致した。
-配布元は FFmpeg `74e4393595` を示し、バイナリは GCC 16.2.0 (MSYS2 Rev6)、GPL version 3 or later と報告する。
-本体からは録音変換用の子プロセスとして呼び出す。
-以下は実ファイルの `-version` による構成である。 [Gyan 9.1](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) [FFmpeg のソース](https://github.com/FFmpeg/FFmpeg/tree/74e4393595) [録音処理](../pymic/recording.py)
-
-```text
---enable-gpl --enable-version3 --enable-static --disable-w32threads
---disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv
---enable-gnutls --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma
---enable-zlib --enable-libcurl --enable-libsrt --enable-libssh --enable-libzmq
---enable-avisynth --enable-sdl2 --enable-vapoursynth --enable-libwebp
---enable-libx264 --enable-libx265 --enable-libxvid --enable-libaom
---enable-libopenjpeg --enable-libvpx --enable-mediafoundation --enable-libass
---enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libvidstab
---enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid
---enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec
---enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-openal
---enable-libgme --enable-libopenmpt --enable-libopencore-amrwb
---enable-libmp3lame --enable-libtheora --enable-libvo-amrwbenc --enable-libgsm
---enable-libopencore-amrnb --enable-libopus --enable-libspeex
---enable-libvorbis --enable-librubberband
-```
-
-**対応が必要。** `--enable-nonfree` は出力に現れず、FFmpeg DLL への PE import もない。
-外部ライブラリに関しては上の構成から、x264、x265、Xvid、Rubber Band などの GPL 系、GnuTLS、GMP、LAME などのライブラリ、ハードウェア用ヘッダーまたは SDK を識別できる。
-固定 ZIP の `README.txt` に外部ライブラリの版が 38 件記載されている。
-合成映像を1フレーム符号化した結果、x264 は core 165、r3223、`0480cb0`、x265 は `4.3+107-0aa41217` と確認した。
-FFmpeg 本体の指定コミットと、x264 の `0480cb0`、x265 の `0aa41217` のソースアーカイブを取得した。
-静的にリンクした下位依存、個別通知、Gyan/MSYS2 の変更とビルドレシピは未確認である。 [x265 の該当コミット](https://github.com/Multicorewareinc/x265/commit/0aa41217)
-ZIP の記載とビルドオプションを起点に、各フラグをソースまたは Windows 提供物に対応付ける。
-FFmpeg 本体のコミットと GPL 本文だけではこの静的ビルドの対応ソースは揃わない。
-codec の特許については配布対象地域と方式に応じた確認が残る。 [Gyan のライブラリ一覧](https://www.gyan.dev/ffmpeg/builds/#libraries) [FFmpeg の配布条件と特許](https://ffmpeg.org/legal.html) [MSYS2 パッケージのソース](https://github.com/msys2/MINGW-packages)
-
-| 入力の調査範囲 | 現行上流の許諾と出典の手掛かり |
-| --- | --- |
-| GPL 系 | x264、x265、Xvid、Rubber Band、vid.stab。正確な版で GPL の選択と or-later 許諾を確認する。AviSynth はリンクする実体か、ビルド用ヘッダーと実行時の外部 DLL かを確かめる。 [当該 FFmpeg ソースのライセンス分類](https://github.com/FFmpeg/FFmpeg/blob/74e4393595/LICENSE.md) [AviSynth+](https://github.com/AviSynth/AviSynthPlus) |
-| 音声と映像 codec | LAME、OpenCORE AMR、vo-amrwbenc、Game Music Emu、libopenmpt、GSM、aom、OpenJPEG、VPX、WebP、Opus、Speex、Vorbis、Theora、VMAF。LGPL、Apache-2.0、BSD 系、特許許諾付きなどが混在する。 [Gyan のライブラリからのリンク集](https://www.gyan.dev/ffmpeg/builds/#libraries) [FFmpeg の外部ライブラリ文書](https://github.com/FFmpeg/FFmpeg/blob/74e4393595/doc/general_contents.texi) |
-| 描画、文字、入出力 | Cairo、Fontconfig、iconv、libxml2、libass、FreeType、FriBidi、HarfBuzz、zimg、SDL2、OpenAL、VapourSynth。FreeType など選択可能な許諾がある部品は実際に採用した条件を記録する。 [Gyan のライブラリとリンク集](https://www.gyan.dev/ffmpeg/builds/#libraries) [FreeType の許諾](https://freetype.org/license.html) |
-| 通信、暗号、圧縮 | GnuTLS、GMP、curl、SRT、libssh、ZeroMQ、bzip2、XZ、zlib。下位依存と TLS バックエンドもリンクマップに照合する。 [GnuTLS](https://www.gnutls.org/), [GMP](https://gmplib.org/), [curl](https://curl.se/docs/copyright.html), [SRT](https://github.com/Haivision/srt), [libssh](https://www.libssh.org/), [ZeroMQ](https://github.com/zeromq/libzmq), [bzip2](https://sourceware.org/bzip2/), [XZ](https://tukaani.org/xz/), [zlib](https://zlib.net/) |
-| ハードウェア連携 | AMF、CUDA/NVENC/NVDEC、VA-API、oneVPL、DirectX、Media Foundation。利用したヘッダーの通知と、OS のインターフェースまたは利用者が導入するドライバーの範囲を確認する。 [AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF) [nv-codec-headers](https://github.com/FFmpeg/nv-codec-headers) [libva](https://github.com/intel/libva) [libvpl](https://github.com/intel/libvpl) |
+**対応不要。** 現行のビルドでは録音の MP3 変換に PyAV の共有版 FFmpeg を使う。
+初回の検査対象にあった Gyan 9.1 Essentials の実行ファイルと通知は現行のビルド対象から外した。
+初回バイナリの構成と対応ソースの調査結果は、この文書の Git 履歴から参照できる。 [録音処理](../pymic/recording.py) [初回の配布元](https://github.com/GyanD/codexffmpeg/releases/tag/9.1)
 
 ### PyAV 19.0.2 と共有版 FFmpeg
 
@@ -190,10 +162,11 @@ GPLv3 の選択自体はアプリの許諾と両立する。
 | CPython に付随する部品 | 対応が必要。OpenSSL 3.0.19、SQLite 3.50.4、Tcl/Tk 8.6.15、libffi ABI 8、zlib 1.3.1 の DLL を確認。 | Apache-2.0、パブリックドメイン、Tcl/Tk の許諾、libffi の MIT 系許諾、Zlib を実体と照合し、Python の通知がどこまでカバーするかを明示する。libffi の実版と標準ライブラリに内包する bzip2、xz などの構成は未確認。 [CPython の Windows 外部依存](https://github.com/python/cpython/blob/v3.14.4/PCbuild/get_externals.bat) [OpenSSL 3.0.19](https://github.com/openssl/openssl/tree/openssl-3.0.19) [Tcl/Tk](https://www.tcl-lang.org/software/tcltk/) |
 | PyInstaller 6.22.3 | 確認済み。ブートローダー、ローダーと runtime hooks、COPYING.txt を収録。 | GPLv2-or-later のブートローダー例外により、組み込みに起因するアプリへの制限は追加されない。runtime hooks は Apache-2.0。ブートローダーの改変または単体配布時には別途条件を確認する。 [対象版のライセンス](https://pyinstaller.org/en/v6.22.3/license.html) [ソース](https://github.com/pyinstaller/pyinstaller/tree/v6.22.3) |
 | Signalsmith | 確認済み。Stretch 1.3.2 と Linear 0.6.6 のヘッダーを使う `pymic_voice.dll` と両 MIT 本文を収録。 | MIT の文面を保持し、アプリの対応ソースに `native/` とビルドスクリプトを含める。 [Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/tree/88061fd4eda56a2353c5d65c74aa3f4ccf76f9da) [Linear](https://github.com/Signalsmith-Audio/linear/tree/7bb1c8f36794d6980080ce817c91f8da8fe56a66) [ビルドスクリプト](../build_tools/build_voice.cmd) |
-| Microsoft VC/UCRT | 対応が必要。`/MD` でビルドした音声 DLL は MSVCP140、VCRUNTIME140、VCRUNTIME140_1、UCRT を import。両成果物にこれらと API セット DLL がある。MSVCP140 系に 14.51.36247.0 と 14.51.36231.0、ucrtbase.dll に 10.0.26100.4654 を確認。 | 各 DLL の取得元と Visual Studio/Windows SDK の REDIST リストを照合する。Microsoft はライセンスに基づく再配布対象を指定する。GPLv3 の System Libraries 該当性と Microsoft の同梱許諾は別々に確認する。 app-local 同梱と Microsoft 公式 Redistributable を前提にする方法を比較する。 [Microsoft の条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [Universal CRT](https://learn.microsoft.com/cpp/windows/universal-crt-deployment) |
-| CTranslate2 4.9.1 | 対応が必要。cuDNN 9.10.2.21、Intel OpenMP 5.0.20250910 を同梱。タグの Windows レシピは Intel oneAPI 2025.3、静的 oneDNN 3.1.1、CUDA 動的ロード、`WITH_CUDNN=OFF` を指定する一方、cuDNN DLL をコピーする。 | 本体は MIT、oneDNN は Apache-2.0。隔離 venv では配布物の CTranslate2 から cuDNN DLL を外して Whisper base を CPU/int8 で読み込み、合成無音を認識処理できた。GPU と配布物全体での除外検証が残る。同梱を続ける場合の NVIDIA と Intel の再配布条件も未確定。 [4.9.1 の Windows レシピ](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/python/tools/prepare_build_environment_windows.sh) [cuDNN の許諾](https://docs.nvidia.com/cudnn/latest/reference/eula/) [Intel の許諾](https://www.intel.com/content/www/us/en/developer/articles/license/end-user-license-agreement.html) |
+| Microsoft VC/UCRT | 対応が必要。音声 DLL は MSVCP140、VCRUNTIME140、VCRUNTIME140_1、UCRT を読み込む。NumPy の二つの拡張は別名の MSVCP140 14.40.33810.0 を直接読み込む。通常名のランタイムと API セット DLL も同梱されている。 | Microsoft の REDIST リストとの照合と GPLv3 の System Libraries の判定が必要。Microsoft 公式 Redistributable を利用者が導入する構成を選ぶ場合は、別名の DLL を import する NumPy のビルドも検証する。 [Microsoft の条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [GNU の Windows ランタイムに関する説明](https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL) |
+| Intel OpenMP | 対応が必要。CTranslate2 の `libiomp5md.dll` は Intel 公式 NuGet 2025.3.0.640 の DLL と一致した。SHA-256 は `982233366b0afcda1e0f55a0b134097e35b779613f54ddb69e685e6cd06b755f`。 | 同梱の Intel Simplified Software License は無改変のバイナリの再配布を条件付きで許可し、改変とリバースエンジニアリングを制限する。当該 DLL の第三者通知の適用範囲と、GPLv3 のアプリと一緒に配布する構成の可否を確定する。 [正確な版の Intel NuGet](https://www.nuget.org/packages/intelopenmp.redist.win/2025.3.0.640) [GPLv3 第10条](https://www.gnu.org/licenses/gpl-3.0.html#section10) |
+| CTranslate2 4.9.1 | 本体は MIT、静的リンクの oneDNN 3.1.1 は Apache-2.0。Windows のビルドは CUDA を動的ロードし、`WITH_CUDNN=OFF` を指定する。公開用の構成は wheel の cuDNN DLL を除外する。 | 確認済み。隔離 venv で対象版の DLL から cuDNN を除外し、Whisper base の合成無音を CPU/int8 と NVIDIA GPU/float32 で認識処理した。CUDA は利用環境にインストールした版を使用した。 [4.9.1 の Windows レシピ](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/python/tools/prepare_build_environment_windows.sh) |
 | ONNX Runtime 1.32.0 | 対応が必要。ネイティブ DLL と共用 provider DLL を収録。`onnxruntime.dll` は 1.32.0.20261112.6.fab30a4。 | wheel 内の `onnxruntime/LICENSE` と `ThirdPartyNotices.txt` が通知収集の対象外。CPU wheel の全構成と通知を照合する。 [上流の版とソース](https://github.com/microsoft/onnxruntime/tree/v1.32.0) |
-| PortAudio と ASIO | 対応が必要。x86、x64、ARM64 の通常版と ASIO 版の DLL 6 本が、sounddevice 0.5.6 のサブモジュール `bf2681cd2c6c88c2ad83341049b2420d805d5353` とバイト単位で一致した。ビルド定義は PortAudio v19.7.0 を指定する。 | PortAudio は MIT。ASIO SDK はビルド定義が版やハッシュを固定せずに取得しており、実際の版と適用許諾は未確認。現行 SDK には GPLv3 選択肢がある。該当 SDK の通知とソースを確定する。 [sounddevice 0.5.6](https://github.com/spatialaudio/python-sounddevice/tree/0.5.6) [該当ビルド定義](https://github.com/spatialaudio/portaudio-binaries/blob/bf2681cd2c6c88c2ad83341049b2420d805d5353/.github/workflows/build-libs.yml) [Steinberg の許諾](https://github.com/audiosdk/asio/blob/main/LICENSE.txt) |
+| PortAudio v19.7.0 | 確認済み。公開用の構成は標準版の x64 DLL のみを収録し、sounddevice 0.5.6 が指定するビルドと SHA-256 を照合する。 | MIT の本文と取得先を `licenses/portaudio/` に収録する。公開向けの起動時は sounddevice の `SD_ENABLE_ASIO` 指定を無効にする。ASIO SDK は公開用資材に含めない。 [版と DLL ハッシュ](../build_tools/licenses/portaudio/19.7.0/SOURCES.txt) [PortAudio の LICENSE](https://github.com/PortAudio/portaudio/blob/v19.7.0/LICENSE.txt) |
 | pywebview と CLR | WebView2 SDK 1.0.3856.49 の DLL 5 本を公式 NuGet と照合し、SDK の BSD 3-Clause 本文と `NOTICE.txt` を両形式に収録した。WebBrowserInterop、ClrLoader、Python.Runtime も入る。 | SDK の通知収録は確認済み。Evergreen Runtime 本体は収録されていないため、受領者に Evergreen Runtime と OS の CLR の前提を案内し、クリーンな Windows で確認する。 [該当 WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3856.49) [Microsoft の配布手順](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution) |
 | NumPy、SciPy、Pillow、WebRTC VAD、tokenizers | 対応が必要。OpenBLAS DLL を NumPy/SciPy がそれぞれ持ち、Pillow は AVIF、WebP 等の拡張、VAD と tokenizers はネイティブ拡張を持つ。 | NumPy/SciPy の OpenBLAS、LAPACK、GCC 例外、各 wheel の静的成分、Pillow の codec とフォントライブラリ、WebRTC 由来の通知、tokenizers の Rust crate とその許諾を照合する。内包部品の厳密な版は未確認。 [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS) [Pillow](https://github.com/python-pillow/Pillow) [WebRTC VAD wheel](https://github.com/daanzu/py-webrtcvad-wheels) [tokenizers](https://github.com/huggingface/tokenizers) |
 
@@ -221,8 +194,8 @@ CTranslate2 と tokenizers は wheel の通知が得られない場合に、版�
 これらの LICENSE は Python パッケージ本体の許諾を示す。 [通知の収集コード](../pymic/about.py) [配布スクリプト](../build_dist.py) [CTranslate2 4.9.1](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/LICENSE) [tokenizers 0.23.3](https://github.com/huggingface/tokenizers/blob/v0.23.3/LICENSE)
 
 **対応が必要。** `THIRD-PARTY.txt` には、既知のネイティブ部品の独立した版や許諾が欠け、一部の Python パッケージはライセンス欄に説明文やプレースホルダーが入る。
-後続の梱包処理は PyAV のネイティブ部品と WebView2 SDK の DLL をハッシュで照合し、通知を収録する。
-NumPy の OpenBLAS 向け通知、PortAudio/ASIO、MSVC/UCRT と NVIDIA/Intel の条件、Silero VAD、ほかの静的リンク成分は引き続き成果物に対応付ける。
+後続の梱包処理は PyAV のネイティブ部品、WebView2 SDK、標準版 x64 PortAudio の DLL をハッシュで照合し、通知を収録する。
+NumPy の OpenBLAS 向け通知、MSVC/UCRT と Intel OpenMP の条件、Silero VAD、ほかの静的リンク成分は引き続き成果物に対応付ける。
 適用ライセンスを確認した通知表と配布物の差分があれば公開を止める。
 
 GPLv3 第1条と第6条(d)を基準に、**対応ソース**を同じ Release から無償で取得できる形にする。
@@ -240,7 +213,7 @@ GPLv3 第1条と第6条(d)を基準に、**対応ソース**を同じ Release �
 | `live-subtitle-generator-<version>-portable.exe` | 任意の単一 EXE 版。実行時に一時展開するため、利用者には書き込み可能な一時フォルダーと空き容量が必要。 |
 | `licenses-<version>.zip` | 実行せずに閲覧できるアプリの LICENSE と第三者の通知。両形式の共通分と形式固有の差を記載する。 |
 | `live-subtitle-generator-<version>-source.zip` | 固定コミットのアプリソース、Web 資材、`native/`、収録ヘッダー、パッケージング手順を含む。 |
-| `third-party-sources-<version>-*.zip` と `THIRD-PARTY-SOURCES.md` | Gyan の FFmpeg、PyAV 側の FFmpeg と依存、Pedalboard と静的依存など、ライセンス上必要な部品別の対応ソースと対応表。 |
+| `third-party-sources-<version>-*.zip` と `THIRD-PARTY-SOURCES.md` | PyAV の FFmpeg と依存、Pedalboard と静的依存など、ライセンス上必要な部品別の対応ソースと対応表。 |
 | `SHA256SUMS.txt` | 配布するすべての添付資材を対象とした SHA-256。 |
 
 GitHub がタグから生成するソース ZIP と tar.gz はアプリ本体の出典にも使える。
@@ -346,7 +319,7 @@ Python 3.13 以前の分岐は [pythonnet 3.0.5](https://pypi.org/project/python
 
 ## 一般公開までの優先順位
 
-1. **公開可否の確定。** Gyan FFmpeg の下位依存とビルドレシピを揃える。Pedalboard は上流と同じ MSVC で再検証する。PyAV は FFmpeg DLL のソースからの再ビルドと、LGPL 適用部品の再結合条件を確認する。cuDNN、Intel OpenMP、ASIO SDK、MSVC/UCRT の同梱条件を確定する。現構成で権利やソースを確保できない部品は、公開向けのビルド構成を見直す。
+1. **公開可否の確定。** Intel OpenMP と MSVC/UCRT の配布条件を確定し、OpenSSL のセキュリティ修正を反映する。PyAV と Pedalboard のビルド入力を最終成果物に対応付け、PyAV 側の LGPL 適用部品と pystray の再結合手段を確認する。権利やソースを確保できない部品は公開向けのビルド構成を見直す。
 2. **収録と通知の修正。** 通知キャッシュと特定の開発用モジュールを除外したビルドに対して、残る開発用および異なるアーキテクチャのファイルの必要性を確認する。ネイティブ部品の実体、許諾、ソースの照合表とハッシュを作り、依存の固定とアーカイブ内のパス・認証情報検査を再現可能にする。
 3. **公開候補の検証。** タグ付きのクリーンな環境で再ビルドし、Python 未導入の Windows と音声機器で両形式を試す。通知のオフライン閲覧、脆弱性照会、署名なしの場合の警告を確認する。
 4. **公開作業。** 検証した候補、対応ソース、通知、チェックサムを同じ Release に添付し、配布元からダウンロードしたファイルと記録を照合する。

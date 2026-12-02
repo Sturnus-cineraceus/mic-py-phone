@@ -1,0 +1,9 @@
+PortAudio v19.7.0 (MIT)
+
+Source and license:
+https://github.com/PortAudio/portaudio/tree/v19.7.0
+https://github.com/PortAudio/portaudio/blob/v19.7.0/LICENSE.txt
+
+The standard x64 DLL matches the build pinned by sounddevice 0.5.6:
+https://github.com/spatialaudio/portaudio-binaries/tree/bf2681cd2c6c88c2ad83341049b2420d805d5353
+https://github.com/spatialaudio/portaudio-binaries/blob/bf2681cd2c6c88c2ad83341049b2420d805d5353/.github/workflows/build-libs.yml
