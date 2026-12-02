@@ -14,6 +14,7 @@ model.bin
 /.pymic_data/presets.json
 /.pymic_data/presets.backup.json
 /.venv/
+/.vscode/
 *.part
 *.partial
 

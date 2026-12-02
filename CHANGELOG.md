@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- VS Code の個人設定を Git の管理対象から除外。
+
 ## [0.8.1]
 
 ### Fixed
