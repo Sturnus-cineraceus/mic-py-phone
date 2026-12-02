@@ -1,12 +1,13 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Build and audit portable Windows distributions with PyInstaller."""
+"""Build Windows executables with PyInstaller and the release installer with Inno Setup."""
 
 import argparse
 from importlib import metadata
 import os
 from pathlib import Path, PurePosixPath
+import re
 from tempfile import TemporaryDirectory
 import shutil
 import ssl
@@ -45,17 +46,31 @@ EXTERNAL_RUNTIME_PREFIXES = (
 
 
 def is_external_runtime(name):
-    return name.endswith(".dll") and name.startswith(EXTERNAL_RUNTIME_PREFIXES)
+    return name.endswith(".dll") and (
+        name.startswith(EXTERNAL_RUNTIME_PREFIXES)
+        or name.startswith(("cublas", "cudart", "cudnn"))
+    )
 
 
 def keep_release_file(entry):
     name = PurePosixPath(entry[0].replace("\\", "/").lower()).name
     if name.startswith("libportaudio"):
         return name == "libportaudio64bit.dll"
-    return not (
-        is_external_runtime(name)
-        or (name.startswith("cudnn") and name.endswith(".dll"))
-    )
+    return not is_external_runtime(name)
+
+
+def numpy_runtime_alias():
+    """Read the MSVC DLL filename from the official NumPy wheel's RECORD."""
+    aliases = [
+        path.name
+        for path in metadata.files("numpy") or ()
+        if path.parent.name == "numpy.libs" and path.name.lower().startswith("msvcp")
+    ]
+    if not aliases:
+        return ""
+    if len(aliases) != 1 or not re.fullmatch(r"msvcp140-[0-9a-f]{32}\.dll", aliases[0]):
+        raise RuntimeError(f"Review the NumPy wheel's MSVC requirements: {aliases}")
+    return aliases[0]
 
 
 def bundled_distributions(entries):
@@ -221,12 +236,7 @@ def audit_names(names, asr, distribution=False):
             ):
                 missing.add(f"PortAudio notice: {notice}")
         forbidden.extend(sorted(portaudio - {"libportaudio64bit.dll"}))
-        forbidden.extend(
-            str(path)
-            for path in paths
-            if is_external_runtime(path.name)
-            or (path.name.startswith("cudnn") and path.suffix == ".dll")
-        )
+        forbidden.extend(str(path) for path in paths if is_external_runtime(path.name))
     pyav_notice = PurePosixPath("licenses", PYAV_NOTICE_INDEX.lower())
     if not any(path.parts[-3:] == pyav_notice.parts for path in paths):
         missing.add(f"PyAV notice: {PYAV_NOTICE_INDEX}")
@@ -243,14 +253,10 @@ def audit_names(names, asr, distribution=False):
         )
 
 
-def distribution_name(version, mode):
+def distribution_name(version):
     if not SEMVER.fullmatch(version):
         raise ValueError("Invalid SemVer")
-    return (
-        f"live-subtitle-generator-{version}-windows-x64.zip"
-        if mode == "onedir"
-        else f"live-subtitle-generator-{version}-portable.exe"
-    )
+    return f"live-subtitle-generator-{version}-windows-x64-setup"
 
 
 def windows_version_resource(version, filename):
@@ -279,7 +285,7 @@ def build(mode, asr, distribution=False):
 
     name = "LiveSubtitleGenerator"
     work = ROOT / "build" / "packaging"
-    dist = ROOT / "dist"
+    dist = work / "release" if distribution else ROOT / "dist"
     work.mkdir(parents=True, exist_ok=True)
     version = read_version()
     resource = work / f"version-{mode}.txt"
@@ -333,15 +339,49 @@ def build(mode, asr, distribution=False):
     return folder if mode == "onedir" else exe
 
 
+def build_installer(compiler, artifact, version, asr, numpy_alias):
+    dist = ROOT / "dist"
+    output_name = distribution_name(version)
+    license_dir = artifact / "_internal" / "licenses"
+    shutil.copy2(
+        Path(compiler).with_name("license.txt"), license_dir / "Inno-Setup.txt"
+    )
+    with TemporaryDirectory(
+        prefix="setup-", dir=ROOT / "build" / "packaging"
+    ) as staging:
+        staging = Path(staging)
+        subprocess.run(
+            [
+                compiler,
+                f"/DAppVersion={version}",
+                f"/DPayloadDir={artifact}",
+                f"/DNumpyAlias={numpy_alias}",
+                f"/DNeedsIntel={int(asr)}",
+                f"/O{staging}",
+                f"/F{output_name}",
+                str(ROOT / "build_tools" / "windows-installer.iss"),
+            ],
+            check=True,
+        )
+        dist.mkdir(exist_ok=True)
+        destination = dist / f"{output_name}.exe"
+        (staging / destination.name).replace(destination)
+        notices = dist / f"licenses-{version}"
+        shutil.make_archive(str(notices), "zip", root_dir=license_dir)
+        print(f"Distribution: {destination}")
+        print(f"Notices: {notices}.zip")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("onedir", "onefile", "both"), default="both")
+    parser.add_argument("--mode", choices=("onedir", "onefile", "both"))
     parser.add_argument("--without-asr", action="store_true")
     parser.add_argument(
         "--distribution",
         action="store_true",
-        help="Create versioned distribution artifacts",
+        help="Create the versioned Windows x64 installer from an onedir build",
     )
+    parser.add_argument("--iscc", help="Path to the Inno Setup compiler (ISCC.exe)")
     args = parser.parse_args()
     version = read_version()
     if sys.platform != "win32":
@@ -353,6 +393,15 @@ def main():
         parser.error(
             "Versioned Windows x64 distributions require an x64 Python environment"
         )
+    if args.distribution and args.mode not in (None, "onedir"):
+        parser.error("--distribution builds the installer from onedir only")
+    compiler = None
+    if args.distribution:
+        compiler = shutil.which(args.iscc or "ISCC.exe")
+        if not compiler:
+            parser.error("Install Inno Setup and pass --iscc with the path to ISCC.exe")
+    elif args.iscc:
+        parser.error("--iscc requires --distribution")
     asr = not args.without_asr
     try:
         metadata.version("av")
@@ -363,21 +412,15 @@ def main():
             metadata.version("faster-whisper")
         except metadata.PackageNotFoundError:
             parser.error("Install requirements-asr.txt or use --without-asr")
+    numpy_alias = numpy_runtime_alias() if args.distribution else ""
     subprocess.run([str(ROOT / "build_tools/build_voice.cmd")], check=True)
-    for mode in ("onedir", "onefile") if args.mode == "both" else (args.mode,):
-        artifact = build(mode, asr, args.distribution)
-        if args.distribution:
-            destination = ROOT / "dist" / distribution_name(version, mode)
-            if mode == "onedir":
-                shutil.make_archive(
-                    str(destination.with_suffix("")),
-                    "zip",
-                    root_dir=artifact.parent,
-                    base_dir=artifact.name,
-                )
-            else:
-                shutil.copy2(artifact, destination)
-            print(f"Distribution: {destination}")
+    if args.distribution:
+        artifact = build("onedir", asr, distribution=True)
+        build_installer(compiler, artifact, version, asr, numpy_alias)
+    else:
+        modes = ("onedir", "onefile") if args.mode in (None, "both") else (args.mode,)
+        for mode in modes:
+            build(mode, asr)
 
 
 if __name__ == "__main__":

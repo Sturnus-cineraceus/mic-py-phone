@@ -27,7 +27,8 @@ API が認識セッションに字幕配信のコールバックを渡す。
 
 ソース版と配布版は `app.main` を入口とする。
 `paths.RESOURCE_ROOT` はソースまたは展開済みバンドルのルートを指し、`web/` の読み込みに使う。
-`paths.application_directory()` はソースのルートまたは配布 EXE のあるディレクトリを返し、ポータブル設定やモデルなどの保存先を解決する。
+`paths.application_directory()` は設定やモデルの相対パスを解決するための基準を返す。
+セットアップ版では `%LOCALAPPDATA%\Live Subtitle Generator`、開発用ビルドでは EXE のディレクトリ、ソース版ではリポジトリのルートを使う。
 
 ## 音声の処理経路
 

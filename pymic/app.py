@@ -19,7 +19,6 @@ def _configure_logging():
         # avoid double-configuring if already set up
         if root.handlers:
             return
-        # ensure logs dir exists at repo root
         logs_dir = application_directory() / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         log_file = logs_dir / "live-subtitle-generator.log"

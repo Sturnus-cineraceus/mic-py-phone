@@ -4,12 +4,14 @@
 import pytest
 
 from importlib import metadata
+from pathlib import PurePosixPath
 
 from build_dist import (
     audit_names,
     bundled_distributions,
     collect_notices,
     keep_release_file,
+    numpy_runtime_alias,
 )
 from pymic.about import package_notice_files
 
@@ -85,6 +87,7 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "libportaudio64bit-asio.dll",
         "libportaudio.dylib",
         "cudnn64_9.dll",
+        "cublas64_12.dll",
         "ctranslate2/libiomp5md.dll",
         "numpy.libs/msvcp140-filename.dll",
         "_internal/api-ms-win-crt-runtime-l1-1-0.dll",
@@ -94,6 +97,18 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         with pytest.raises(RuntimeError, match=excluded):
             audit_names([*release_files, excluded], asr=False, distribution=True)
     assert keep_release_file(("folder\\libportaudio64bit.dll", "", "BINARY"))
+
+
+def test_numpy_alias_is_read_from_wheel_record(monkeypatch):
+    name = "msvcp140-" + "a" * 32 + ".dll"
+    files = [PurePosixPath("numpy.libs", name), PurePosixPath("numpy/__init__.py")]
+    monkeypatch.setattr("build_dist.metadata.files", lambda package: files)
+    assert numpy_runtime_alias() == name
+    files.pop(0)
+    assert numpy_runtime_alias() == ""
+    files.append(PurePosixPath("numpy.libs/msvcp140_1.dll"))
+    with pytest.raises(RuntimeError, match="MSVC requirements"):
+        numpy_runtime_alias()
 
 
 def test_notices_use_analyzed_files_and_skip_metadata_only_packages(

@@ -3,6 +3,7 @@
 
 import hashlib
 import io
+import sys
 import threading
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from pymic.transcription.model_manager import ModelManager
 from pymic.paths import portable_path, resolve_path
 from pymic.transcription import model_manager
+from pymic.config.settings import SettingsManager
 
 
 def test_portable_paths_follow_application_directory(tmp_path):
@@ -23,6 +25,24 @@ def test_portable_paths_follow_application_directory(tmp_path):
         == new / "models" / "small"
     )
     assert resolve_path(tmp_path / "external", old) == tmp_path / "external"
+
+
+def test_installer_keeps_settings_and_models_outside_executable_dir(
+    tmp_path, monkeypatch
+):
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    local_data = tmp_path / "local"
+    data_dir = local_data / "Live Subtitle Generator"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(installed / "LiveSubtitleGenerator.exe"))
+    monkeypatch.setenv("LOCALAPPDATA", str(local_data))
+    assert resolve_path("models") == installed / "models"
+
+    (installed / "installed.ini").touch()
+    assert resolve_path("models") == data_dir / "models"
+    assert SettingsManager().settings_path == data_dir / ".pymic_data" / "settings.json"
+    assert resolve_path(tmp_path / "external") == tmp_path / "external"
 
 
 def test_integrity_rejects_incomplete_and_corrupt_models(tmp_path):

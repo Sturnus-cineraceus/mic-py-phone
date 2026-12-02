@@ -1,8 +1,9 @@
 # Copyright (c) 2026 frontier lord
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Locations of bundled resources and portable application data."""
+"""Locations of bundled resources and writable application data."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,10 @@ RESOURCE_ROOT = Path(__file__).parent.parent
 
 def application_directory():
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        executable_dir = Path(sys.executable).resolve().parent
+        if (executable_dir / "installed.ini").is_file():
+            return Path(os.environ["LOCALAPPDATA"]) / "Live Subtitle Generator"
+        return executable_dir
     return RESOURCE_ROOT.resolve()
 
 

@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..paths import RESOURCE_ROOT
+from ..paths import RESOURCE_ROOT, application_directory
 
 try:
     from appdirs import user_data_dir
@@ -86,8 +86,8 @@ def write_json_atomic(path: Path, data: dict) -> None:
 class SettingsManager:
     """Persist and restore user settings to/from a JSON file.
 
-    The settings file is stored in the platform-appropriate user data
-    directory returned by :func:`appdirs.user_data_dir`.
+    Source runs use the platform's user data directory. Frozen builds use
+    the same data directory as the other application settings.
 
     Example path on Windows::
 
@@ -96,7 +96,7 @@ class SettingsManager:
 
     def __init__(self) -> None:
         self._settings_path = (
-            Path(sys.executable).resolve().parent / ".pymic_data" / SETTINGS_FILENAME
+            application_directory() / ".pymic_data" / SETTINGS_FILENAME
             if getattr(sys, "frozen", False)
             else Path(user_data_dir(APP_NAME, APP_AUTHOR)) / SETTINGS_FILENAME
         )

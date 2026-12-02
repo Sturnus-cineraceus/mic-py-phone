@@ -8,21 +8,22 @@ Live Subtitle Generator は GNU General Public License version 3 またはそれ
 
 バイナリを配布する場合は、配布するバイナリに正確に対応する Live Subtitle Generator のソース、変更、ビルド・インストールを制御するスクリプトと、必要な同梱依存物の対応ソースを、GPL 第6条と各依存物の条件に従って提供してください。例えば、バイナリと同じダウンロード場所に対応ソースのアーカイブを置き、ダウンロード先を配布物に明記します。リポジトリの最新ブランチへのリンクだけでは、特定のバイナリに対応するソースの提供を保証できません。
 
-一般公開に先立ち、実際の ZIP と EXE のライセンス、対応ソース、再配布条件を確認してください。現行ビルドの判定と公開手順は [Windows バイナリの公開](docs/windows-release.md) を参照してください。
+一般公開に先立ち、実際のセットアップのライセンス、対応ソース、再配布条件を確認してください。現行ビルドの判定と公開手順は [Windows バイナリの公開](docs/windows-release.md) を参照してください。
 
 Live Subtitle Generator はマイクや WAV からローカルで文字起こしと字幕生成ができるデスクトップアプリです。
 UI は `pywebview` で表示します。
 `python -m pymic` または `python main.py` で起動できます。既存の拡張との互換性のため、Python パッケージ名は `pymic` のままです。
 
-既存の設定、プリセット、文字起こし設定とデスクトップ設定の保存先は変更していません。録音、字幕、セッションの形式と保存先も従来どおりです。配布版を別の場所に展開する場合は、実行ファイルに隣接する `.pymic_data`、モデル、録音、セッションなど必要なデータを新しい実行ファイルと同じ相対位置にコピーしてください。元のデータは確認が済むまで保管してください。
-
 ---
 
 ## Windows 配布版の起動
 
-Windows x64 には ZIP 版と単一 EXE 版を用意します。
-ZIP はフォルダーごと展開し、単一 EXE は書き込み可能なフォルダーに配置します。
-初回起動前に Microsoft の VC++ ランタイムと Intel OpenMP を導入し、[Windows 配布版の起動手順](docs/windows-release.md#利用者向けの起動手順) に沿って DLL を配置してください。
+Windows 11 または Windows 10 22H2 の x64 で使えます。
+[GitHub Releases](https://github.com/Sturnus-cineraceus/mic-py-phone/releases) の `live-subtitle-generator-<version>-windows-x64-setup.exe` を実行し、スタートメニューから Live Subtitle Generator を開きます。
+セットアップは Intel OpenMP を公式配布元から取得します。
+VC++ ランタイムや WebView2 が不足している場合は、セットアップが案内する Microsoft の公式インストーラーを実行してください。
+CPU で文字起こしする場合は、起動後に「モデル管理」から Whisper モデルを導入します。
+GPU の追加手順、署名なし EXE の確認方法、旧版からの移行は [Windows 配布版の起動手順](docs/windows-release.md#利用者向けの起動手順) を参照してください。
 
 ## ソース版のクイックスタート
 
@@ -83,18 +84,14 @@ python -m venv .venv
 `-Build` を追加すると検査の後にビルドします。
 通常の pytest は物理デバイスや認識モデルを使いません。
 
-配布形式は `dist/LiveSubtitleGenerator/LiveSubtitleGenerator.exe` と `dist/LiveSubtitleGenerator.exe` です。
+開発用のビルド出力は `dist/LiveSubtitleGenerator/LiveSubtitleGenerator.exe` と `dist/LiveSubtitleGenerator.exe` です。
 ビルド時に既存の同名配布物が置き換えられるため、その中に残したい設定やデータがある場合は先に別の場所へ移してください。
 `--mode onedir` と `--mode onefile` で片方を選べます。
 文字起こし機能を省いたビルドには `--without-asr` を付けます。
-配布版では起動した EXE の隣に設定、ログ、導入済みモデルを保存します。
+開発用のビルドでは起動した EXE の隣に設定、ログ、導入済みモデルを保存します。
 ワンフォルダー版を移動するときは、付属する `_internal/` も一緒に移動します。
 
-`--distribution` で公開向けの Windows x64 ZIP と EXE を生成します。標準版の x64 PortAudio を収録し、VC++、Intel OpenMP、GPU 認識に必要な CUDA は利用者が公式配布元から導入します。
-生成後に必須資材の有無と、録音、モデル、設定やテスト用の所定のファイル名を検査します。アーカイブ内の文字列と依存パッケージに付属する開発用ファイルは公開前の検査対象です。
-ライセンス表記は onedir 版の `_internal/licenses/`、onefile 版の実行時展開先の `licenses/` に収録されます。
-onefile 版を配布するときは、受領者が実行せずに参照できるよう [LICENSE](LICENSE) と第三者のライセンス表記も EXE に添付してください。
-公開向けの添付資材と確認項目は [Windows バイナリの公開](docs/windows-release.md) を参照してください。
+公開用のセットアップを作るコマンドと添付資材は [バージョン管理と配布](#バージョン管理と配布) を参照してください。
 
 ## アプリケーション情報を確認する
 
@@ -174,7 +171,8 @@ python -m pymic
 3. 認識言語を選び、「開始」を押します。初期言語は日本語です。モデルと演算デバイスは「設定 → 文字起こし」で変更できます。NVIDIA GPU を使う場合は、CTranslate2 に対応する CUDA を導入します。Windows 配布版での検証条件は公開手順を参照してください。 [Windows バイナリの公開](docs/windows-release.md)
 4. 結果のコピー、または UTF-8 の TXT、SRT、JSON 保存ができます。「停止」を押すと受け付け済みの音声まで処理します。「認識を中止」は未確定の仕事を打ち切ります。
 
-モデルの標準保存先は実行ファイルと同じ階層の `models/` です。
+セットアップ版のモデルの標準保存先は `%LOCALAPPDATA%\Live Subtitle Generator\models` です。
+開発用のビルドでは EXE と同じ階層の `models/`、ソース版ではリポジトリ直下の `models/` を使います。
 ソース実行時はリポジトリ直下となります。
 取得途中のファイルも選択した保存先の配下に置きます。
 モデルは明示操作で取得でき、取得後の音声認識はローカルで動作します。
@@ -235,13 +233,16 @@ SemVer を採用し、リリースごとにルートの `VERSION` を更新し�
 
 Git タグは `v0.2.0`、`v0.2.1`、`v0.3.0` のように VERSION の先頭に `v` を付けます。ビルド対象の HEAD に一致するタグがあり、追跡対象および未追跡の変更がない場合のみ release、それ以外や Git 情報を取得できない場合は development です。コミット ID、dirty 状態、UTC ビルド日時、依存ライブラリの情報をビルド時に保存します。ソース実行時は現在の Git 状態を取得します。
 
-通常のビルド出力を保ったままバージョン付き配布物を作るには、Windows x64 で次を実行します。
+Windows x64 で [Inno Setup 6.7.3](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_3) を導入し、`ISCC.exe` のパスを指定します。
 
 ```powershell
-.\.venv\Scripts\python build_dist.py --mode both --distribution
+.\.venv\Scripts\python build_dist.py --distribution --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 ```
 
-`dist/live-subtitle-generator-<VERSION>-windows-x64.zip` と `dist/live-subtitle-generator-<VERSION>-portable.exe` が生成されます。既存の同名ファイルは置き換えられます。配布物のファイル名はリリース判定を意味しません。正式版を作るには、VERSION と CHANGELOG の変更をコミットし、対応するタグを作成してからクリーンな状態でビルドしてください。
+`dist/live-subtitle-generator-<VERSION>-windows-x64-setup.exe` と `dist/licenses-<VERSION>.zip` が生成されます。
+既存の同名ファイルは置き換えられます。
+正式版を作るときは VERSION と CHANGELOG の変更をコミットし、対応するタグを作成してからクリーンな状態でビルドしてください。
+添付する対応ソースと公開前の確認は [Windows バイナリの公開](docs/windows-release.md) を参照してください。
 
 ## 開発とドキュメント
 

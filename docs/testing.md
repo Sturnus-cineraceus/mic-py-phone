@@ -24,8 +24,9 @@ PyInstaller はブートローダーと Python ランタイム、pywebview と�
 `main.py` からたどれる `pymic` のサブパッケージは静的 import で収集する。
 WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルドで使う Silero VAD のデータと CTranslate2 のバイナリはビルドオプションで収集する。
 配布検査では `web/` の画面と字幕配信資産、`VERSION`、`build-info.json`、`CHANGELOG.md`、ライセンス表記、PyAV の共有 DLL を確認する。
-`--distribution` では標準版の x64 PortAudio を確認し、別アーキテクチャの PortAudio、ASIO 版、VC/UCRT、Intel OpenMP、cuDNN DLL の混入を検査する。
-単一 EXE 版では、同梱リソースを起動時の展開先から参照する。
+`--distribution` はこの検査を通った onedir 成果物を Inno Setup に渡す。
+標準版の x64 PortAudio を確認し、別アーキテクチャの PortAudio、ASIO 版、VC/UCRT、Intel OpenMP、CUDA 用 DLL の混入を検査する。
+セットアップの検証では、依存ランタイムの案内、インストール後の起動、CPU での WAV 文字起こし、更新または再インストール、アンインストール後の利用者データの保持を確認する。
 
 PyInstaller が収集したファイルをインストール済みパッケージのファイル記録と照合し、該当パッケージの版とライセンスを `THIRD-PARTY.txt` に出力する。
 同じパッケージの `.dist-info` に登録されたライセンス本文や NOTICE と、Python ランタイム、PyInstaller ブートローダー、Signalsmith のライセンスを収録する。
@@ -35,7 +36,7 @@ PyAV、pywebview、sounddevice の版に対応する FFmpeg、WebView2 SDK、Por
 配布検査では、展開されるファイルに Python キャッシュや NumPy のテスト用拡張が含まれず、PYZ にテストおよびビルド専用モジュールが含まれないことも確認する。
 配布版では、設定の「アプリケーション情報」からアプリケーションのライセンス、変更履歴、サードパーティライセンス一覧と個別の通知を開き、内容とウィンドウタイトルの版を確認する。
 ソース実行時は、開発環境にインストールされた実行用パッケージと利用できるローカル資材のライセンスを表示する。
-単一 EXE 版ではライセンス一式が内部アーカイブに入る。公開時は閲覧用のライセンス一式も配布する。
+公開時にはセットアップを実行せずに参照できる `licenses-<version>.zip` も配布する。
 第三者通知の確認範囲、公開時の未解決事項、Python 未導入の環境での検証条件は [Windows バイナリの公開](windows-release.md) を参照する。
 
 ## ボイスチェンジャーの検証と配布
