@@ -11,7 +11,6 @@ Wheel: av-19.0.2-cp312-abi3-win_amd64.whl
 SHA-256: 3ce5a1d7b916d13c16ac58f1756f0fee4af2d53f02bc1403e18550b50d375a22
 PyAV source: https://github.com/PyAV-Org/PyAV/tree/v19.0.2
 Wheel release: https://pypi.org/project/av/19.0.2/#files
-The adjacent DLL-SHA256.txt identifies the DLL payload from that wheel.
 
 FFmpeg 9.0.2 vendor build: pyav-ffmpeg 9.0.2-1
 Source recipe and patches: https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.0.2-1

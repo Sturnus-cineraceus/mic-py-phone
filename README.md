@@ -18,7 +18,13 @@ UI は `pywebview` で表示します。
 
 ---
 
-## クイックスタート
+## Windows 配布版の起動
+
+Windows x64 には ZIP 版と単一 EXE 版を用意します。
+ZIP はフォルダーごと展開し、単一 EXE は書き込み可能なフォルダーに配置します。
+初回起動前に Microsoft の VC++ ランタイムと Intel OpenMP を導入し、[Windows 配布版の起動手順](docs/windows-release.md#利用者向けの起動手順) に沿って DLL を配置してください。
+
+## ソース版のクイックスタート
 
 1. 仮想環境の作成と有効化（PowerShell）
 
@@ -84,7 +90,7 @@ python -m venv .venv
 配布版では起動した EXE の隣に設定、ログ、導入済みモデルを保存します。
 ワンフォルダー版を移動するときは、付属する `_internal/` も一緒に移動します。
 
-`--distribution` で公開向けの Windows x64 ZIP と EXE を生成します。公開向けの構成は標準版の x64 PortAudio を収録し、GPU 認識に必要な CUDA ライブラリは利用環境から読み込みます。
+`--distribution` で公開向けの Windows x64 ZIP と EXE を生成します。標準版の x64 PortAudio を収録し、VC++、Intel OpenMP、GPU 認識に必要な CUDA は利用者が公式配布元から導入します。
 生成後に必須資材の有無と、録音、モデル、設定やテスト用の所定のファイル名を検査します。アーカイブ内の文字列と依存パッケージに付属する開発用ファイルは公開前の検査対象です。
 ライセンス表記は onedir 版の `_internal/licenses/`、onefile 版の実行時展開先の `licenses/` に収録されます。
 onefile 版を配布するときは、受領者が実行せずに参照できるよう [LICENSE](LICENSE) と第三者のライセンス表記も EXE に添付してください。

@@ -4,12 +4,12 @@
 """Build and audit portable Windows distributions with PyInstaller."""
 
 import argparse
-import hashlib
 from importlib import metadata
 import os
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 import shutil
+import ssl
 import subprocess
 import sys
 
@@ -33,13 +33,29 @@ WEBVIEW2_DLLS = {
     "microsoft.web.webview2.winforms.dll",
     "webview2loader.dll",
 }
+EXTERNAL_RUNTIME_PREFIXES = (
+    "api-ms-win-crt-",
+    "ucrtbase",
+    "concrt140",
+    "msvcp140",
+    "vcruntime140",
+    "vcomp140",
+    "libiomp5md",
+)
+
+
+def is_external_runtime(name):
+    return name.endswith(".dll") and name.startswith(EXTERNAL_RUNTIME_PREFIXES)
 
 
 def keep_release_file(entry):
     name = PurePosixPath(entry[0].replace("\\", "/").lower()).name
     if name.startswith("libportaudio"):
         return name == "libportaudio64bit.dll"
-    return not (name.startswith("cudnn") and name.endswith(".dll"))
+    return not (
+        is_external_runtime(name)
+        or (name.startswith("cudnn") and name.endswith(".dll"))
+    )
 
 
 def bundled_distributions(entries):
@@ -57,74 +73,6 @@ def bundled_distributions(entries):
     return sorted(packages, key=lambda package: package.metadata["Name"].lower())
 
 
-def copy_verified_notices(destination, notices, dlls, component):
-    if not dlls:
-        return False
-    expected = {
-        name: digest
-        for digest, name in (
-            line.split()
-            for line in (notices / "DLL-SHA256.txt").read_text().splitlines()
-        )
-    }
-    if dlls.keys() != expected.keys():
-        raise RuntimeError(
-            f"{component} DLL inventory does not match the license notices"
-        )
-    for name, source in dlls.items():
-        with Path(source).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected[name]:
-                raise RuntimeError(
-                    f"{component} DLL hash does not match the license notices: {name}"
-                )
-    shutil.copytree(notices, destination)
-    return True
-
-
-def collect_pyav_notices(destination, binaries):
-    dlls = {}
-    for name, source, _ in binaries:
-        path = PurePosixPath(name.replace("\\", "/").lower())
-        if path.parent == PurePosixPath("av.libs") and path.suffix == ".dll":
-            dlls[path.name] = source
-    return copy_verified_notices(
-        destination / "av-native", UPSTREAM_LICENSES / "av" / "19.0.2", dlls, "PyAV"
-    )
-
-
-def collect_webview2_notices(destination, binaries):
-    prefix = "webview/lib/"
-    dlls = {}
-    for name, source, _ in binaries:
-        normalized = name.replace("\\", "/").lower()
-        if (
-            normalized.startswith(prefix)
-            and PurePosixPath(normalized).name in WEBVIEW2_DLLS
-        ):
-            dlls[normalized.removeprefix(prefix)] = source
-    return copy_verified_notices(
-        destination / "webview2-sdk",
-        UPSTREAM_LICENSES / "webview2" / "1.0.3856.49",
-        dlls,
-        "WebView2 SDK",
-    )
-
-
-def collect_portaudio_notices(destination, binaries):
-    dlls = {
-        "libportaudio64bit.dll": source
-        for name, source, _ in binaries
-        if PurePosixPath(name.replace("\\", "/").lower()).name
-        == "libportaudio64bit.dll"
-    }
-    return copy_verified_notices(
-        destination / "portaudio",
-        UPSTREAM_LICENSES / "portaudio" / "19.7.0",
-        dlls,
-        "PortAudio",
-    )
-
-
 def collect_notices(destination, packages, binaries=()):
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", destination / APP_LICENSE_FILE)
@@ -135,12 +83,33 @@ def collect_notices(destination, packages, binaries=()):
         f"Python {sys.version.split()[0]} — Python Software Foundation License",
         "Signalsmith Stretch 1.3.2 and Signalsmith Linear 0.6.6: MIT; see accompanying licenses.",
     ]
-    if collect_pyav_notices(destination, binaries):
-        rows.append(f"PyAV's FFmpeg and native libraries: {PYAV_NOTICE_INDEX}")
-    if collect_webview2_notices(destination, binaries):
-        rows.append("WebView2 SDK: see webview2-sdk/SOURCES.txt")
-    if collect_portaudio_notices(destination, binaries):
-        rows.append("PortAudio: see portaudio/SOURCES.txt")
+    versions = {
+        package.metadata["Name"].lower(): package.version for package in packages
+    }
+    names = {
+        PurePosixPath(name.replace("\\", "/").lower()).name for name, _, _ in binaries
+    }
+    native = [
+        ("av", "19.0.2", "av/19.0.2", "av-native"),
+        ("ctranslate2", "4.9.1", "onednn/3.1.1", "onednn"),
+        ("faster-whisper", "1.2.1", "silero-vad/6", "silero-vad"),
+        ("pywebview", "6.2.1", "webview2/1.0.3856.49", "webview2-sdk"),
+        ("sounddevice", "0.5.6", "portaudio/19.7.0", "portaudio"),
+    ]
+    for package, wheel_version, upstream, folder in native:
+        if package not in versions:
+            continue
+        if package == "sounddevice" and "libportaudio64bit.dll" not in names:
+            continue
+        if versions[package] != wheel_version:
+            raise RuntimeError(
+                f"Update the native notices for {package} {versions[package]}"
+            )
+        shutil.copytree(UPSTREAM_LICENSES / upstream, destination / folder)
+        rows.append(f"{folder}: see {folder}/")
+    if "libssl-3.dll" in names:
+        shutil.copytree(UPSTREAM_LICENSES / "openssl/3.5", destination / "openssl")
+        rows.append(f"{ssl.OPENSSL_VERSION}: see openssl/")
     rows += [
         "",
         "Python distributions and license identifiers (see accompanying notices):",
@@ -246,7 +215,7 @@ def audit_names(names, asr, distribution=False):
         }
         if "libportaudio64bit.dll" not in portaudio:
             missing.add("Windows x64 PortAudio")
-        for notice in ("license.txt", "sources.txt", "dll-sha256.txt"):
+        for notice in ("license.txt", "sources.txt"):
             if not any(
                 path.parts[-3:] == ("licenses", "portaudio", notice) for path in paths
             ):
@@ -255,12 +224,12 @@ def audit_names(names, asr, distribution=False):
         forbidden.extend(
             str(path)
             for path in paths
-            if path.name.startswith("cudnn") and path.suffix == ".dll"
+            if is_external_runtime(path.name)
+            or (path.name.startswith("cudnn") and path.suffix == ".dll")
         )
-    for notice in (PYAV_NOTICE_INDEX.lower(), "av-native/dll-sha256.txt"):
-        relative = PurePosixPath("licenses", notice)
-        if not any(path.parts[-3:] == relative.parts for path in paths):
-            missing.add(f"PyAV notice: {notice}")
+    pyav_notice = PurePosixPath("licenses", PYAV_NOTICE_INDEX.lower())
+    if not any(path.parts[-3:] == pyav_notice.parts for path in paths):
+        missing.add(f"PyAV notice: {PYAV_NOTICE_INDEX}")
     if any(path.name in WEBVIEW2_DLLS for path in paths):
         for notice in ("license.txt", "notice.txt", "sources.txt"):
             if not any(

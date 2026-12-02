@@ -17,16 +17,14 @@ PyInstaller はブートローダーと Python ランタイム、pywebview と�
 `main.py` からたどれる `pymic` のサブパッケージは静的 import で収集する。
 WebRTC VAD のメタデータは専用 hook で、認識依存を含むビルドで使う Silero VAD のデータと CTranslate2 のバイナリはビルドオプションで収集する。
 配布検査では `web/` の画面と OBS 字幕資産、`VERSION`、`build-info.json`、`CHANGELOG.md`、ライセンス表記、PyAV の共有 DLL を確認する。
-`--distribution` では標準版の x64 PortAudio を確認し、別アーキテクチャの PortAudio、ASIO 版、cuDNN DLL の混入を検査する。
+`--distribution` では標準版の x64 PortAudio を確認し、別アーキテクチャの PortAudio、ASIO 版、VC/UCRT、Intel OpenMP、cuDNN DLL の混入を検査する。
 単一 EXE 版では、同梱リソースを起動時の展開先から参照する。
 
 PyInstaller が収集したファイルをインストール済みパッケージのファイル記録と照合し、該当パッケージの版とライセンスを `THIRD-PARTY.txt` に出力する。
 同じパッケージの `.dist-info` に登録されたライセンス本文や NOTICE と、Python ランタイム、PyInstaller ブートローダー、Signalsmith のライセンスを収録する。
 ONNX Runtime は wheel 内の `LICENSE` と `ThirdPartyNotices.txt` を収録する。
 CTranslate2 と tokenizers で wheel の通知がない場合は、同じ版の上流ライセンスを補う。
-PyAV の共有 DLL は検証済み wheel の DLL 一覧と SHA-256 を照合し、FFmpeg とネイティブ依存の通知を `licenses/av-native/` に追加する。
-WebView2 SDK の DLL は公式 NuGet パッケージと照合し、SDK のライセンスと通知を `licenses/webview2-sdk/` に収録する。
-標準版の x64 PortAudio は sounddevice が指定する DLL の SHA-256 と照合し、`licenses/portaudio/` に MIT の本文とソースの取得先を収録する。
+PyAV、pywebview、sounddevice の版に対応する FFmpeg、WebView2 SDK、PortAudio の通知を収録する。
 配布検査では、展開されるファイルに Python キャッシュや NumPy のテスト用拡張が含まれず、PYZ にテストおよびビルド専用モジュールが含まれないことも確認する。
 配布版では、設定の「アプリケーション情報」からアプリケーションのライセンス、変更履歴、サードパーティライセンス一覧と個別の通知を開き、内容とウィンドウタイトルの版を確認する。
 ソース実行時は、開発環境にインストールされた実行用パッケージと利用できるローカル資材のライセンスを表示する。
@@ -45,4 +43,6 @@ Signalsmith Stretch と Signalsmith Linear は MIT（Expat）で、GPLv3 と組�
 Live Subtitle Generator の対応ソースに `native/` とビルドスクリプトを含め、著作権表示と許諾文を保持する。
 Python との接続は標準ライブラリの ctypes を使う。
 Windows DLL は MSVC の動的ランタイム（MSVCP140、VCRUNTIME140、VCRUNTIME140_1、Universal CRT）を利用する。
-Microsoft 製ランタイムを同梱して再配布する場合は、使用する Visual Studio のライセンスと再配布可能ファイルの一覧に従う。 [Microsoft の再配布条件](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) [GNU のライセンス一覧](https://www.gnu.org/licenses/license-list.html#Expat)
+公開向けの起動試験は、利用者向け手順で VC++ ランタイムと Intel OpenMP を導入した状態で行う。
+既存のクリーンな Windows x64 が利用できる場合は、Python と Visual Studio を導入していない状態で試す。
+開発機の確認では、その環境で動作した範囲を記録する。 [公開向けの起動手順](windows-release.md#利用者向けの起動手順)

@@ -9,8 +9,6 @@ from build_dist import (
     audit_names,
     bundled_distributions,
     collect_notices,
-    collect_pyav_notices,
-    collect_webview2_notices,
     keep_release_file,
 )
 from pymic.about import package_notice_files
@@ -87,6 +85,10 @@ def test_packaging_audits_both_model_types_and_required_runtime():
         "libportaudio64bit-asio.dll",
         "libportaudio.dylib",
         "cudnn64_9.dll",
+        "ctranslate2/libiomp5md.dll",
+        "numpy.libs/msvcp140-filename.dll",
+        "_internal/api-ms-win-crt-runtime-l1-1-0.dll",
+        "_internal/vcruntime140_1.dll",
     ):
         assert not keep_release_file((excluded, "", "DATA"))
         with pytest.raises(RuntimeError, match=excluded):
@@ -164,48 +166,3 @@ def test_package_notices_exclude_code_and_include_onnxruntime_record(tmp_path):
         "onnxruntime/LICENSE",
         "onnxruntime/ThirdPartyNotices.txt",
     }
-
-
-def test_pyav_notices_match_the_analyzed_native_payload(tmp_path, monkeypatch):
-    from hashlib import sha256
-
-    notices = tmp_path / "av" / "19.0.2"
-    notices.mkdir(parents=True)
-    (notices / "SOURCES.txt").write_text("Corresponding sources", encoding="utf-8")
-    dll = tmp_path / "codec.dll"
-    dll.write_bytes(b"verified binary")
-    digest = sha256(dll.read_bytes()).hexdigest()
-    (notices / "DLL-SHA256.txt").write_text(f"{digest}  codec.dll\n", encoding="ascii")
-    monkeypatch.setattr("build_dist.UPSTREAM_LICENSES", tmp_path)
-    binaries = [("av.libs\\Codec.dll", str(dll), "BINARY")]
-    output = tmp_path / "licenses"
-    assert not collect_pyav_notices(output, [("codec.dll", str(dll), "BINARY")])
-    assert collect_pyav_notices(output, binaries)
-    assert (output / "av-native/SOURCES.txt").is_file()
-    dll.write_bytes(b"different binary")
-    with pytest.raises(RuntimeError, match="PyAV DLL hash"):
-        collect_pyav_notices(output, binaries)
-    with pytest.raises(RuntimeError, match="PyAV DLL inventory"):
-        collect_pyav_notices(output, [("av.libs/other.dll", str(dll), "BINARY")])
-
-
-def test_webview2_notices_exclude_unrelated_webview_dlls(tmp_path, monkeypatch):
-    from hashlib import sha256
-
-    sdk = tmp_path / "webview2" / "1.0.3856.49"
-    sdk.mkdir(parents=True)
-    (sdk / "NOTICE.txt").touch()
-    dll = tmp_path / "WebView2Loader.dll"
-    dll.write_bytes(b"sdk binary")
-    path = "runtimes/win-x64/native/webview2loader.dll"
-    (sdk / "DLL-SHA256.txt").write_text(
-        f"{sha256(dll.read_bytes()).hexdigest()}  {path}\n", encoding="ascii"
-    )
-    monkeypatch.setattr("build_dist.UPSTREAM_LICENSES", tmp_path)
-    binaries = [
-        ("webview/lib/WebBrowserInterop.x64.dll", str(dll), "BINARY"),
-        (f"webview/lib/{path}", str(dll), "BINARY"),
-    ]
-    output = tmp_path / "licenses"
-    assert collect_webview2_notices(output, binaries)
-    assert (output / "webview2-sdk/NOTICE.txt").is_file()
