@@ -168,7 +168,7 @@ class Subtitles:
             try:
                 server = LocalServer(("127.0.0.1", self.port), SubtitleHandler)
             except OSError as exc:
-                self.error = f"字幕ポート {self.port} を開けません ({exc})"
+                self.error = f"字幕配信のポート {self.port} を開けません ({exc})"
                 logger.warning("%s", self.error)
                 raise OSError(self.error) from exc
             server.owner = self

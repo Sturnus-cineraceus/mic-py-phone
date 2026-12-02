@@ -7,7 +7,7 @@
 [hidden] { display:none !important }
 :root { font:14px/1.5 "Segoe UI","Yu Gothic UI",Meiryo,sans-serif; color:#263739; background:#f6f8f7; accent-color:#17695e }
 body { height:100vh; margin:0; display:flex; flex-direction:column; overflow:hidden }
-header, footer, .transport, .recording-controls, .export, .result-title, .file-row, .level, #activityBar, .asr-row { display:flex; align-items:center; gap:10px }
+header, footer, .transport-row, .recording-controls, .export, .result-title, .file-row, .level, #activityBar, .asr-row { display:flex; align-items:center; gap:10px }
 header { padding:9px 22px; background:#203837; color:white }
 .brand { display:flex; align-items:center; gap:8px; font:600 22px/1.2 "Segoe UI",sans-serif; letter-spacing:-1px }
 .brand i { color:#96d8bd; font-style:normal }
@@ -30,9 +30,9 @@ main { flex:1; min-height:0; min-width:0 }
 .file-row { margin-top:3px; min-width:0 }
 #asrWavRow { min-width:0 }
 #asrWavPath { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.transport { flex-wrap:wrap; padding:14px 0; border-bottom:1px solid #ccd7d2 }
+.transport { display:grid; gap:7px; padding:10px 0; border-bottom:1px solid #ccd7d2 }
+.transport-row { flex-wrap:wrap }
 .level { font-size:12px; color:#526760 }
-.transport .level { margin-left:auto }
 .track { width:74px; height:6px; background:#dae3df; overflow:hidden }
 .track div { height:100%; width:0; background:#25876e }
 #asrStatus { font-size:12px }
@@ -98,6 +98,7 @@ summary { font-weight:600; cursor:pointer }
   header { padding:5px 12px }
   #transcriptView { padding:8px 12px 0 }
   .transport,.export { gap:6px; padding:7px 0 }
+  .transport-row { gap:6px }
   .result-title { padding:5px 0 }
   .inputs { gap:6px }
   .track { width:44px }
@@ -107,10 +108,16 @@ summary { font-weight:600; cursor:pointer }
   time { display:block }
 }
 @media (max-width:450px) {
-  .transport .level { flex-direction:column; gap:1px }
   .inputs { grid-template-columns:85px 78px minmax(0,1fr) }
   .brand { font-size:18px }
   button.primary { min-width:60px }
+}
+
+@media (max-height:400px) {
+  .transport { grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:4px 0 }
+  .transport-row + .transport-row { grid-column:1 / -1 }
+  .transport .level { grid-column:2; grid-row:1 }
+  .result-title, footer { padding-block:2px }
 }
 
 #buildInfo { white-space: pre-wrap; overflow-wrap: anywhere; }

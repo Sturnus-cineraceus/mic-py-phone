@@ -34,10 +34,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <div id="asrWavRow" hidden><label for="asrChooseWav">入力ファイル</label><div class="file-row"><button id="asrChooseWav">選択…</button><span id="asrWavPath">未選択</span></div></div>
     </fieldset>
     <div class="transport">
-      <button class="primary" id="asrEnabled" disabled>開始</button>
-      <button id="asrCancel" title="未処理の認識を打ち切ります" disabled>認識を中止</button>
-      <button id="voiceQuick" aria-pressed="false" disabled>ボイスチェンジャー OFF</button>
-      <span id="asrStatus" role="status">接続中</span>
+      <div class="transport-row">
+        <button class="primary" id="asrEnabled" disabled>開始</button>
+        <button id="asrCancel" title="未処理の認識を打ち切ります" disabled>認識を中止</button>
+        <span id="asrStatus" role="status">接続中</span>
+      </div>
+      <div class="transport-row">
+        <button id="obsQuick" type="button" disabled>字幕配信 接続中</button>
+        <button id="voiceQuick" aria-pressed="false" disabled>ボイスチェンジャー OFF</button>
+      </div>
       <div class="level">入力レベル<div class="track"><div id="inputLevelBar"></div></div></div>
     </div>
     <div id="modelGuide" hidden><span id="guideText"></span> <button id="manageModels">モデル管理</button></div>
@@ -56,7 +61,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <button id="desktopViewButton" type="button" data-pane="desktopView" aria-pressed="false">一般</button>
 <button id="asrModelsButton" type="button" data-pane="asrModels" aria-pressed="false">モデル管理</button>
 <button id="audioViewButton" type="button" data-pane="audioView" aria-pressed="false">音声オプション</button>
-<button id="obsViewButton" type="button" data-pane="obsView" aria-pressed="false">OBS連携</button>
+<button id="obsViewButton" type="button" data-pane="obsView" aria-pressed="false">字幕配信</button>
 <button id="diagnosticsViewButton" type="button" data-pane="diagnosticsView" aria-pressed="false">診断</button>
 <button id="aboutViewButton" type="button" data-pane="aboutView" aria-pressed="false">アプリケーション情報</button></nav>
     <div class="panes">
@@ -71,9 +76,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
         </select></label>
         <label><input id="asrTimestamps" type="checkbox"> コピーとTXTに時刻を含める</label>
       </div></section>
-      <section id="obsView" hidden><h1>OBS連携</h1>
+      <section id="obsView" hidden><h1>字幕配信</h1>
         <form id="obsForm"><fieldset id="obsFields" disabled>
-          <label><input type="checkbox" name="enabled"> 字幕を配信</label>
           <label>ブラウザソースURL<input id="obsUrl" readonly></label>
           <div class="asr-row"><button type="button" id="obsCopy">URLをコピー</button><button type="button" id="obsOpen">ブラウザで開く</button></div>
           <details><summary>字幕スタイル</summary>

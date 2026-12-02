@@ -15,6 +15,7 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 | 日常操作 | マイクまたは WAV、認識言語、開始、停止、中止、コピー、クリア、SRT/TXT/JSON 保存 | `transcription.js` は `transcription` の configure、choose_wav、start、stop、cancel、copy、clear、export を呼ぶ |
 | 単独録音 | 録音開始、停止、録音状態、経過時間 | `recording.js` が保存ダイアログと録音 API を呼ぶ。desktop の status がトレイやホットキーからの操作も反映し、録音時間は Recorder が単調増加時計で計測する |
 | 診断モード | メイン画面上部、録音ボタンの右側で次の文字起こしの診断記録を有効にする | `recording.js` は transcription の set_diagnostic_mode を呼び、desktop の status で状態を同期する |
+| 字幕配信 | メイン画面で開始と停止、設定で URL のコピーと確認、字幕スタイルの調整 | `obs.js` は obs の status、configure、open を呼び、応答の稼働状態を表示する |
 | 日常の状態 | 入力レベル、認識状態、時刻付き結果、欠落、エラー、モデル名、演算デバイス、セッション記録 | `levels.js` が get_levels、`transcription.js` が status の差分を取得。画面に最新200件、コピーと保存に直近10,000件を使う |
 | 文字起こし設定 | モデル、CPU/CUDA、コピーとTXTの時刻 | configure、set_timestamps。入力言語は切り替える頻度を考慮してメインに配置 |
 | 一般設定 | 閉じるときの常駐、バイパス、消音、録音、文字起こし、表示切替の各ホットキー | `desktop.js` から desktop の configure でまとめて保存し、status で登録エラーを表示 |
@@ -41,6 +42,7 @@ WAV を選ぶとファイル選択欄が表示され、ファイル名にポイ�
 時刻付きテキストの有無も `transcription.json` に保存する。
 WAV のパスと入力ソースは起動中だけ保持する。
 診断モードは起動中だけ保持し、ホットキーから開始した文字起こしにも適用する。
+字幕配信の ON/OFF とスタイルは、変更時に既存の `obs.json` に保存する。
 
 ## ボイスチェンジャー
 

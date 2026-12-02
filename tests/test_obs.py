@@ -4,6 +4,7 @@
 import json
 import os
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 from http.client import HTTPConnection
@@ -109,7 +110,7 @@ def test_stream_snapshots_and_lifecycle(tmp_path):
             service.publish("")
             assert event(reconnect)["text"] == ""
         conflict = Subtitles(tmp_path / "other.json", service.server.server_port)
-        with pytest.raises(OSError, match="字幕ポート"):
+        with pytest.raises(OSError, match="字幕配信のポート"):
             conflict.configure(True, {})
         service.close()
         service.configure(True, service.style)
@@ -117,6 +118,13 @@ def test_stream_snapshots_and_lifecycle(tmp_path):
         assert json.loads(path.read_text())["enabled"]
     finally:
         service.close()
+
+    restored = Subtitles(path, 0)
+    try:
+        assert restored.status()["enabled"]
+        assert restored.style["size"] == 64
+    finally:
+        restored.close()
 
 
 def test_saved_audio_routing(monkeypatch, tmp_path):
@@ -181,6 +189,120 @@ def test_overlay_browser(tmp_path):
             expect(caption).to_be_empty(timeout=3500)
             page.reload()
             expect(caption).to_be_empty()
+            browser.close()
+    finally:
+        service.close()
+
+
+def test_subtitle_controls(tmp_path, monkeypatch):
+    from pymic.api import Api
+
+    executable = os.getenv("PYMIC_TEST_BROWSER")
+    if not executable:
+        pytest.skip("PYMIC_TEST_BROWSER is not set")
+    from playwright.sync_api import sync_playwright, expect
+
+    path = tmp_path / "obs.json"
+    path.write_text(
+        json.dumps({"enabled": False, "style": {"size": 56}}), encoding="utf-8"
+    )
+    service = Subtitles(path, 0)
+    api = SimpleNamespace(
+        _subtitles=service,
+        _transcription=SimpleNamespace(lock=threading.Lock(), closed=False),
+    )
+    opened = Mock(return_value=True)
+    monkeypatch.setattr("webbrowser.open", opened)
+
+    def deny(*args):
+        raise OSError("テスト用のエラー")
+
+    def obs(action, data, failure):
+        with monkeypatch.context() as patch:
+            if failure == "start":
+                patch.setattr("pymic.obs.LocalServer", deny)
+            if failure == "save":
+                patch.setattr("pymic.obs.write_json_atomic", deny)
+            return Api.obs(api, action, data)
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=executable)
+            page = browser.new_page(viewport={"width": 900, "height": 700})
+            page.expose_function("subtitleApi", obs)
+            page.add_init_script("""
+              window.pywebview = {api: {
+                async obs(action, data) {
+                  const result = await subtitleApi(action, data, window.failure);
+                  if (action === 'configure' && window.failure === 'response') {
+                    throw new Error('bridge');
+                  }
+                  return result;
+                },
+              }};
+            """)
+            page.goto((Path(__file__).resolve().parents[1] / "web/index.html").as_uri())
+            toggle = page.locator("#obsQuick")
+            expect(toggle).to_have_text("字幕配信 OFF")
+            for width, height in ((900, 700), (520, 480)):
+                page.set_viewport_size({"width": width, "height": height})
+                assert (
+                    toggle.bounding_box()["y"]
+                    == page.locator("#voiceQuick").bounding_box()["y"]
+                )
+                expect(page.locator("#asrSave")).to_be_in_viewport()
+                assert page.locator(".result-area").bounding_box()["height"] >= 100
+
+            page.evaluate("window.failure = 'start'")
+            toggle.click()
+            expect(page.locator("#toastArea")).to_contain_text("字幕配信のポート")
+            expect(toggle).to_have_attribute("aria-pressed", "false")
+            assert not service.status()["enabled"]
+
+            page.evaluate("window.failure = null")
+            toggle.click()
+            expect(toggle).to_have_text("字幕配信 ON")
+            assert json.loads(path.read_text(encoding="utf-8"))["enabled"]
+            url = service.status()["url"]
+            overlay = browser.new_page()
+            overlay.goto(url)
+            service.publish("字幕の表示")
+            caption = overlay.locator("#caption")
+            expect(caption).to_have_text("字幕の表示")
+            expect(caption).to_have_css("font-size", "56px")
+
+            page.locator("#settingsButton").click()
+            page.get_by_role("button", name="字幕配信", exact=True).click()
+            expect(page.locator("#obsView").get_by_role("checkbox")).to_have_count(0)
+            expect(page.get_by_label("ブラウザソースURL")).to_have_value(url)
+            page.get_by_role("button", name="ブラウザで開く").click()
+            expect(page.locator("#obsStatus")).to_have_text("字幕配信中")
+            opened.assert_called_once_with(url)
+            page.get_by_text("字幕スタイル", exact=True).click()
+            page.get_by_label("文字サイズ (px)").fill("64")
+            page.get_by_label("文字サイズ (px)").press("Tab")
+            expect(caption).to_have_css("font-size", "64px")
+            assert service.status()["url"] == url
+            overlay.close()
+
+            page.locator("#transcriptViewButton").click()
+            page.evaluate("window.failure = 'save'")
+            toggle.click()
+            expect(toggle).to_have_text("字幕配信 OFF")
+            expect(page.locator("#toastArea")).to_contain_text("テスト用のエラー")
+            assert not service.status()["enabled"]
+
+            page.evaluate("window.failure = 'response'")
+            toggle.click()
+            expect(toggle).to_have_text("字幕配信 ON")
+            expect(page.locator("#toastArea")).to_contain_text(
+                "字幕配信の操作結果を確認できませんでした"
+            )
+            assert service.status()["enabled"]
+            page.evaluate("window.failure = null")
+            toggle.click()
+            expect(toggle).to_have_text("字幕配信 OFF")
+            assert not json.loads(path.read_text(encoding="utf-8"))["enabled"]
             browser.close()
     finally:
         service.close()
