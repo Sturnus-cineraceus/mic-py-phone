@@ -1,2 +1,9 @@
 # Preserve upstream formatting in the vendored DSP headers.
 native/vendor/**/*.h -whitespace
+
+# Preserve the original formatting of upstream license texts.
+build_tools/licenses/webview2/*/LICENSE.txt -whitespace
+build_tools/licenses/av/*/msys2/gcc-libs/COPYING.LIB whitespace=-blank-at-eof
+build_tools/licenses/av/*/msys2/gcc-libs/COPYING.RUNTIME whitespace=-blank-at-eof
+build_tools/licenses/av/*/vpx/LICENSE whitespace=-blank-at-eof
+build_tools/licenses/av/*/webp/COPYING whitespace=-blank-at-eof

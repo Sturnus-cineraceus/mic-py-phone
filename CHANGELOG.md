@@ -12,6 +12,7 @@
 
 ### Changed
 
+- Windows 配布物に PyAV のネイティブライブラリと WebView2 SDK の通知を追加し、ビルド時に DLL 一式の SHA-256 を照合する。
 - Windows 配布物からライセンス領域の Python キャッシュと一部のテスト・ビルド用モジュールを除外し、ONNX Runtime、CTranslate2、tokenizers のライセンス文書を追加。
 - 単独録音の開始と停止をメイン画面に移し、録音状態と経過時間を表示。入力マイクと保存ダイアログの初期形式、初期フォルダーは音声オプションで設定。
 - プロジェクト名を PyMIC から Live Subtitle Generator に変更。既存の設定、保存データと Python 拡張の互換性を維持。

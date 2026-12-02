@@ -23,6 +23,8 @@ PyInstaller が収集したファイルをインストール済みパッケー�
 同じパッケージの `.dist-info` に登録されたライセンス本文や NOTICE と、Python ランタイム、PyInstaller ブートローダー、録音用 FFmpeg、Signalsmith のライセンスを収録する。
 ONNX Runtime は wheel 内の `LICENSE` と `ThirdPartyNotices.txt` を収録する。
 CTranslate2 と tokenizers で wheel の通知がない場合は、同じ版の上流ライセンスを補う。
+PyAV の共有 DLL を収録する場合は、検証済み wheel の DLL 一覧と SHA-256 を照合し、別の FFmpeg とネイティブ依存の通知を `licenses/av-native/` に追加する。
+WebView2 SDK の DLL は公式 NuGet パッケージと照合し、SDK のライセンスと通知を `licenses/webview2-sdk/` に収録する。
 配布検査では、展開されるファイルに Python キャッシュや NumPy のテスト用拡張が含まれず、PYZ にテストおよびビルド専用モジュールが含まれないことも確認する。
 配布版では、設定の「アプリケーション情報」からアプリケーションのライセンス、変更履歴、サードパーティライセンス一覧と個別の通知を開き、内容とウィンドウタイトルの版を確認する。
 ソース実行時は、開発環境にインストールされた実行用パッケージと利用できるローカル資材のライセンスを表示する。

@@ -49,7 +49,7 @@ a = Analysis(
 
 packages = bundled_distributions([*a.pure, *a.binaries, *a.datas, *a.scripts])
 notices = args.staging / "licenses"
-collect_notices(notices, args.ffmpeg_license, args.ffmpeg_release, packages)
+collect_notices(notices, args.ffmpeg_license, args.ffmpeg_release, packages, a.binaries)
 info = args.staging / "build-info.json"
 versions = {package.metadata["Name"]: package.version for package in packages}
 info.write_text(

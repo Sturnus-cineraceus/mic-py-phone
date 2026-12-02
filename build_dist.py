@@ -4,6 +4,7 @@
 """Build and audit portable Windows distributions with PyInstaller."""
 
 import argparse
+import hashlib
 from importlib import metadata
 import os
 from pathlib import Path, PurePosixPath
@@ -29,6 +30,12 @@ from build_tools.fetch_ffmpeg import prepare_ffmpeg, SHA256, URL
 ROOT = Path(__file__).resolve().parent
 UPSTREAM_LICENSES = ROOT / "build_tools" / "licenses"
 BUILD_ONLY_MODULES = ("pytest", "_pytest", "wheel", "numpy._core._multiarray_tests")
+PYAV_NOTICE_INDEX = "av-native/SOURCES.txt"
+WEBVIEW2_DLLS = {
+    "microsoft.web.webview2.core.dll",
+    "microsoft.web.webview2.winforms.dll",
+    "webview2loader.dll",
+}
 
 
 def bundled_distributions(entries):
@@ -46,7 +53,60 @@ def bundled_distributions(entries):
     return sorted(packages, key=lambda package: package.metadata["Name"].lower())
 
 
-def collect_notices(destination, ffmpeg, release, packages):
+def copy_verified_notices(destination, notices, dlls, component):
+    if not dlls:
+        return False
+    expected = {
+        name: digest
+        for digest, name in (
+            line.split()
+            for line in (notices / "DLL-SHA256.txt").read_text().splitlines()
+        )
+    }
+    if dlls.keys() != expected.keys():
+        raise RuntimeError(
+            f"{component} DLL inventory does not match the license notices"
+        )
+    for name, source in dlls.items():
+        with Path(source).open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected[name]:
+                raise RuntimeError(
+                    f"{component} DLL hash does not match the license notices: {name}"
+                )
+    shutil.copytree(notices, destination)
+    return True
+
+
+def collect_pyav_notices(destination, binaries):
+    dlls = {}
+    for name, source, _ in binaries:
+        path = PurePosixPath(name.replace("\\", "/").lower())
+        if path.parent == PurePosixPath("av.libs") and path.suffix == ".dll":
+            dlls[path.name] = source
+    return copy_verified_notices(
+        destination / "av-native", UPSTREAM_LICENSES / "av" / "19.0.2", dlls, "PyAV"
+    )
+
+
+def collect_webview2_notices(destination, binaries):
+    prefix = "webview/lib/"
+    dlls = {}
+    for name, source, _ in binaries:
+        normalized = name.replace("\\", "/").lower()
+        if (
+            normalized.startswith(prefix)
+            and PurePosixPath(normalized).name in WEBVIEW2_DLLS
+        ):
+            dlls[normalized.removeprefix(prefix)] = source
+    return copy_verified_notices(
+        destination / "webview2-sdk",
+        UPSTREAM_LICENSES / "webview2" / "1.0.3856.49",
+        dlls,
+        "WebView2 SDK",
+    )
+
+
+def collect_notices(destination, ffmpeg, release, packages, binaries=()):
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", destination / APP_LICENSE_FILE)
     shutil.copy2(ffmpeg, destination / ffmpeg.name)
@@ -62,6 +122,12 @@ def collect_notices(destination, ffmpeg, release, packages):
         "Build and source references: https://www.gyan.dev/ffmpeg/builds/",
         "FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/74e4393595",
         "FFmpeg license and redistribution terms: https://ffmpeg.org/legal.html",
+    ]
+    if collect_pyav_notices(destination, binaries):
+        rows.append(f"PyAV's separate FFmpeg and native libraries: {PYAV_NOTICE_INDEX}")
+    if collect_webview2_notices(destination, binaries):
+        rows.append("WebView2 SDK: see webview2-sdk/SOURCES.txt")
+    rows += [
         "",
         "Python distributions and license identifiers (see accompanying notices):",
     ]
@@ -158,6 +224,18 @@ def audit_names(names, asr):
                 path.parts[-3:] == ("licenses", "onnxruntime", notice) for path in paths
             ):
                 missing.add(f"ONNX Runtime notice: {notice}")
+    if any(path.parent.name == "av.libs" and path.suffix == ".dll" for path in paths):
+        for notice in (PYAV_NOTICE_INDEX.lower(), "av-native/dll-sha256.txt"):
+            relative = PurePosixPath("licenses", notice)
+            if not any(path.parts[-3:] == relative.parts for path in paths):
+                missing.add(f"PyAV notice: {notice}")
+    if any(path.name in WEBVIEW2_DLLS for path in paths):
+        for notice in ("license.txt", "notice.txt", "sources.txt"):
+            if not any(
+                path.parts[-3:] == ("licenses", "webview2-sdk", notice)
+                for path in paths
+            ):
+                missing.add(f"WebView2 SDK notice: {notice}")
     if forbidden or missing:
         raise RuntimeError(
             f"Distribution audit failed. Unexpected: {forbidden}, missing: {sorted(missing)}"
